@@ -6,7 +6,7 @@ The controller talks to a model only through these two functions:
 Learned models may only use features(s) internally, never the full state.
 """
 from env.world import features, FEATURE_NAMES
-from learning.data import MAX_STEPS, collect, vec
+from learning.data import collect, vec
 
 
 import random
@@ -35,21 +35,21 @@ class HandFlawedModel(TrueModel):
 
     def __init__(self, seed=0, p=0.3):
         rng = random.Random(seed)
-        self.forget_workbench = rng.random() < p   # make_pickaxe ignores the workbench -> undetected L4
-        self.too_strict = rng.random() < p         # make_furnace requires 4 stones -> L1
-        self.stop_early = rng.random() < p         # make_planks stops after 1 plank -> L3 early
+        self.forget_workbench = rng.random() < p   # make_wood_pickaxe ignores the workbench -> undetected L4
+        self.too_strict = rng.random() < p         # place_furnace requires 5 stones -> L1
+        self.stop_early = rng.random() < p         # get_wood stops after 1 wood -> L3 early
 
     def can_start(self, skill, s) -> bool:
         f = features(s)
-        if skill.name == "make_pickaxe" and self.forget_workbench:
-            return f["plank"] >= 2
-        if skill.name == "make_furnace" and self.too_strict:
-            return f["stone"] >= 4 and f["adj_workbench"] == 1
+        if skill.name == "make_wood_pickaxe" and self.forget_workbench:
+            return f["wood"] >= 1
+        if skill.name == "place_furnace" and self.too_strict:
+            return f["stone"] >= 5
         return super().can_start(skill, s)
 
     def is_done(self, skill, s) -> bool:
-        if skill.name == "make_planks" and self.stop_early:
-            return features(s)["plank"] >= 1
+        if skill.name == "get_wood" and self.stop_early:
+            return features(s)["wood"] >= 1
         return super().is_done(skill, s)
 
 
@@ -59,7 +59,8 @@ class TreeModel(TrueModel):
 
     Knobs
         n           number of real runs (= I' examples) per skill
-        source      where the start states of those runs come from: "chain" or "random"
+        source      where the start states of those runs come from: "play" (default),
+                    "chain" or "random"; see learning/data.py
         learn       "both", or only "I" / only "T" (the other one then uses the true rule)
         p_start     can_start is True iff the I' tree's estimate of P(run succeeds) >= p_start;
                     lower = more optimistic (0 never refuses, 1 starts only where every training
@@ -72,7 +73,7 @@ class TreeModel(TrueModel):
                     examples, so do not raise it when n is small
         drop_vacuous  leave out of the I' data the runs that start with the subgoal already
                     reached (see learning/data.py)
-        env_kwargs  randomness of the training worlds, e.g. layout_noise=0.5; pass the same
+        env_kwargs  randomness of the training worlds, e.g. layout="generated"; pass the same
                     values as the Env of the experiment
 
     Same seed and knobs -> same trees. Training happens once, in __init__: build ONE model per
@@ -80,8 +81,8 @@ class TreeModel(TrueModel):
     python -m learning.report
     """
 
-    def __init__(self, seed=0, n=200, source="chain", learn="both", p_start=0.5, p_done=0.5,
-                 min_leaf=1, drop_vacuous=True, max_steps=MAX_STEPS, **env_kwargs):
+    def __init__(self, seed=0, n=200, source="play", learn="both", p_start=0.5, p_done=0.5,
+                 min_leaf=1, drop_vacuous=True, max_steps=None, **env_kwargs):
         # sklearn is imported here, not at the top, so the true / flawed models run without it
         from sklearn.tree import DecisionTreeClassifier
         if learn not in ("both", "I", "T"):

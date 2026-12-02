@@ -1,0 +1,4 @@
+# Pinned so that every group member trains exactly the same decision trees from the same seed.
+# Tested with Python 3.10.9.   Install:  pip install -r requirements.txt
+scikit-learn==1.2.2
+pytest==7.1.2

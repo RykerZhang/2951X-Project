@@ -1,10 +1,18 @@
 """Execution loop, logging, and batch experiments (owned by the experiments & analysis lane).
 
+The two world conditions of the main experiments (fixed before looking at results, do not tune):
+    no randomness:    --layout fixed     --collect-fail 0   --durability 10   (the defaults)
+    with randomness:  --layout generated --collect-fail 0.2 --durability 8
+Main experiments use --map 20x10 (the default); the extra experiment uses --map 40x20.
+
 Usage:
-    python -m experiments.run --model true   --noise 0             # validation condition
-    python -m experiments.run --model true   --noise 0.5
-    python -m experiments.run --model flawed --noise 0.5
-    python -m experiments.run --model tree   --noise 0.5 --n 200   # learned I' and T'
+    python -m experiments.run --model true                       # validation condition: 100% ok
+    python -m experiments.run --model true   --layout generated --collect-fail 0.2 --durability 8
+    python -m experiments.run --model flawed --layout generated --collect-fail 0.2 --durability 8
+    python -m experiments.run --model tree   --n 20 \
+        --layout generated --collect-fail 0.2 --durability 8      # learned I' and T'
+    python -m experiments.run --model true   --map 40x20 \
+        --layout generated --collect-fail 0.2 --durability 8      # extra experiment
 """
 import argparse
 import copy
@@ -12,19 +20,18 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from env.world import Env, features
+from env.world import Env, MAP, features
+from env.cli import add_world_args, apply_world_args, world_tag
 from skills.library import SKILLS, CHAINS
 from learning.models import TrueModel, HandFlawedModel, TreeModel
+from learning.data import SOURCES
 from diagnostics.label import label
-
-MAX_STEPS = 20
-
 
 def in_D(env, skill, s) -> bool:
     """D_o: try the policy on a copy of the world and check whether it reaches the subgoal.
     The real world is not affected."""
     env2, s2 = copy.deepcopy(env), copy.deepcopy(s)
-    for t in range(MAX_STEPS):
+    for t in range(MAP.max_steps):
         if skill.subgoal(s2):
             return True
         s2, _ = env2.step(s2, skill.policy(s2, t))
@@ -43,7 +50,7 @@ def run_skill(env, skill, s, model):
         return s, rec, None
 
     first_fail, s_at_true, stopped = None, None, False
-    for t in range(MAX_STEPS):
+    for t in range(MAP.max_steps):
         if s_at_true is None and skill.subgoal(s):
             s_at_true = copy.deepcopy(s)
         if model.is_done(skill, s):
@@ -57,6 +64,7 @@ def run_skill(env, skill, s, model):
 
     rec["stopped_by_T_learned"] = stopped
     rec["T_true_at_stop"] = skill.subgoal(s)
+    rec["T_true_reached"] = s_at_true is not None
     if not stopped:
         rec["outcome"] = "fail_at_start" if first_fail == 0 else "fail_mid"
     elif not rec["T_true_at_stop"]:
@@ -89,23 +97,24 @@ MODELS = {"true": TrueModel, "flawed": HandFlawedModel, "tree": TreeModel}
 
 def main():
     p = argparse.ArgumentParser()
+    add_world_args(p)
     p.add_argument("--model", choices=MODELS, default="true")
-    p.add_argument("--noise", type=float, default=0.0)
     p.add_argument("--seeds", type=int, default=10)
     p.add_argument("--runs", type=int, default=50)
     p.add_argument("--out", default="logs")
     # Knobs of --model tree; see TreeModel in learning/models.py for what they mean
     p.add_argument("--n", type=int, default=200)
-    p.add_argument("--source", choices=["chain", "random"], default="chain")
+    p.add_argument("--source", choices=SOURCES, default="play")
     p.add_argument("--learn", choices=["both", "I", "T"], default="both")
     p.add_argument("--p-start", type=float, default=0.5)
     p.add_argument("--p-done", type=float, default=0.5)
     a = p.parse_args()
+    world = apply_world_args(a)
 
-    cond = f"{a.model}+noise{a.noise}"
+    cond = a.model
     if a.model == "tree":
-        cond = (f"tree-{a.source}-n{a.n}-learn{a.learn}-ps{a.p_start}-pd{a.p_done}"
-                f"+noise{a.noise}")
+        cond = f"tree-{a.source}-n{a.n}-learn{a.learn}-ps{a.p_start}-pd{a.p_done}"
+    cond += "+" + world_tag(a)
     out = Path(a.out) / f"{cond}.jsonl"
     out.parent.mkdir(exist_ok=True)
     counts = {c: Counter() for c in CHAINS}
@@ -115,11 +124,11 @@ def main():
             # with the same randomness as the experiment, and reused for all runs of the seed.
             # The other models are rebuilt for every run, as before.
             tree = TreeModel(seed=seed, n=a.n, source=a.source, learn=a.learn,
-                             p_start=a.p_start, p_done=a.p_done, max_steps=MAX_STEPS,
-                             layout_noise=a.noise) if a.model == "tree" else None
+                             p_start=a.p_start, p_done=a.p_done,
+                             **world) if a.model == "tree" else None
             for run in range(a.runs):
                 for chain_name, chain in CHAINS.items():
-                    env = Env(seed=seed * 100_000 + run, layout_noise=a.noise)
+                    env = Env(seed=seed * 100_000 + run, **world)
                     model = tree or MODELS[a.model](seed=seed * 100_000 + run)
                     records = run_chain(env, chain, env.reset(), model)
                     lab, info = label(records)
@@ -138,7 +147,7 @@ def main():
     for chain_name, c in counts.items():
         total = sum(c.values())
         parts = "  ".join(f"{k}={v / total:.0%}" for k, v in sorted(c.items()))
-        print(f"  {chain_name:<8} {parts}")
+        print(f"  {chain_name:<13} {parts}")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,11 @@ label_runtime()  T2 rules: may only use fields the agent can observe -- TODO onc
 def label(records: list[dict]) -> tuple[str, dict]:
     """All records of one chain (in time order) -> (label, extra info).
     For each skill, check in order: start (L3 late / L4 / L1) -> execution (L2) -> end (L3 early).
-    The first check that fails is the label of the chain."""
+    The first check that fails is the label of the chain.
+
+    Extra info: "pos" = index of the skill the label is charged to; "detected" (L4, L2) = the
+    agent's I' refused to start, so the agent knew it could not go on; "never_stopped" (L3_late)
+    = T' never fired although T was reached, so the skill ran out of steps."""
     for i, r in enumerate(records):
         o = r["outcome"]
         if o == "ok":
@@ -20,9 +24,18 @@ def label(records: list[dict]) -> tuple[str, dict]:
         if not r["in_I"]:
             return "L4", {"pos": i, "detected": o == "stuck"}
         if o == "stuck":
-            return "L1", {"pos": i}
+            # I' refused a start that is in I. If the run would really have succeeded (in D)
+            # this is L1; if not, I' correctly avoided an L2 failure (L2, detected).
+            if r["in_D"]:
+                return "L1", {"pos": i}
+            return "L2", {"pos": i, "detected": True}
         if o in ("fail_at_start", "fail_mid"):
-            return ("L2" if not r["in_D"] else "other"), {"pos": i}
+            if not r["in_D"]:
+                return "L2", {"pos": i}
+            # In D but failed: T' never said done although T was reached -> stopped too late.
+            if r.get("T_true_reached"):
+                return "L3_late", {"pos": i, "never_stopped": True}
+            return "other", {"pos": i}
         if o == "wrong_stop":
             return "L3_early", {"pos": i}
         return "other", {"pos": i}
