@@ -77,7 +77,13 @@ def run_skill(env, skill, s, model):
 
 
 def run_chain(env, chain, s, model):
-    records, prev_true_state = [], None
+    return extend_chain(env, chain, s, model, [], None)[0]
+
+
+def extend_chain(env, chain, s, model, records, prev_true_state):
+    """Run `chain` after the skills already in `records` (whose last skill first reached its
+    subgoal in prev_true_state, or None). Changes `records` in place.
+    Returns (records, end state, prev_true_state of the last skill run)."""
     for name in chain:
         skill = SKILLS[name]
         s, rec, s_true = run_skill(env, skill, s, model)
@@ -89,7 +95,7 @@ def run_chain(env, chain, s, model):
         prev_true_state = s_true
         if rec["outcome"] != "ok":
             break
-    return records
+    return records, s, prev_true_state
 
 
 MODELS = {"true": TrueModel, "flawed": HandFlawedModel, "tree": TreeModel}

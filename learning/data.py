@@ -86,6 +86,23 @@ def true_run(env, skill, s, max_steps=None):
     return visited, skill.subgoal(s)
 
 
+def uses(name, chains=CHAINS) -> list:
+    """Every place where skill `name` is called in a chain, as (chain, index) pairs."""
+    return [(chain, i) for chain in chains.values() for i, x in enumerate(chain) if x == name]
+
+
+def play_state(env, chain, i, rng, skills=SKILLS, max_steps=None):
+    """A start state for chain[i] drawn the "play" way (see the module docstring): reset env,
+    run chain[:i] with true termination (whatever happens), then 0..PLAY_DETOURS random skills."""
+    s = env.reset()
+    for prev in chain[:i]:
+        s = true_run(env, skills[prev], s, max_steps)[0][-1]
+    everything = list(skills.values())
+    for _ in range(rng.randint(0, PLAY_DETOURS)):
+        s = true_run(env, rng.choice(everything), s, max_steps)[0][-1]
+    return s
+
+
 def collect(source, n, seed, split="train", skills=SKILLS, chains=CHAINS,
             drop_vacuous=True, max_steps=None, **env_kwargs) -> dict:
     """Collect n real runs per skill.
@@ -132,21 +149,14 @@ def collect(source, n, seed, split="train", skills=SKILLS, chains=CHAINS,
                 run(env, skills[name], random_state(env, rng))
     elif source == "play":
         wanted = sorted({name for chain in chains.values() for name in chain})
-        everything = list(skills.values())
         for name in wanted:
-            uses = [(chain, i) for chain in chains.values() for i, x in enumerate(chain)
-                    if x == name]
+            places = uses(name, chains)
             for _ in range(TRIES * n):
                 if full(name):
                     break
-                chain, i = rng.choice(uses)
+                chain, i = rng.choice(places)
                 env = new_env()
-                s = env.reset()
-                for prev in chain[:i]:              # play toward the skill (no data recorded)
-                    s = true_run(env, skills[prev], s, max_steps)[0][-1]
-                for _ in range(rng.randint(0, PLAY_DETOURS)):
-                    s = true_run(env, rng.choice(everything), s, max_steps)[0][-1]
-                run(env, skills[name], s)
+                run(env, skills[name], play_state(env, chain, i, rng, skills, max_steps))
     else:
         wanted = sorted({name for chain in chains.values() for name in chain})
         for _ in range(TRIES * n):

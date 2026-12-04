@@ -2,3 +2,5 @@ logs/
 __pycache__/
 .pytest_cache/
 .DS_Store
+# Raw per-seed numbers of the experiments: large, and rebuilt exactly by the scripts
+results/**/*.json
