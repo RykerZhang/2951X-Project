@@ -3,7 +3,9 @@
 One sample unit is one REAL RUN of a skill: put the agent in a start state, execute the skill's
 policy until its true subgoal holds or MAP.max_steps actions are used up, and record
     I' example    (f(start state), did the run reach the subgoal?)
-    T' examples   (f(s), is the subgoal reached in s?)  for every state s visited in the run
+    T' examples   (f(s), is the subgoal reached in s?)  for every state s visited in the run,
+                  each distinct example once per run (a run that is stuck repeats one state
+                  up to MAP.max_steps times; counting it each time would swamp the T' data)
 Labels come only from running the policy and from skill.subgoal (judged by the simulator).
 skill.initiation is never called here: copying the true I into the labels would be cheating.
 
@@ -139,7 +141,10 @@ def collect(source, n, seed, split="train", skills=SKILLS, chains=CHAINS,
         if not full(skill.name):
             if not (vacuous and drop_vacuous):
                 data[skill.name]["I"].append((vec(s), int(ok)))
-            data[skill.name]["T"].extend((vec(v), int(skill.subgoal(v))) for v in visited)
+            # each distinct example once per run: a stuck run repeats one state up to
+            # max_steps times, which would swamp the T' data and the Stage 0 T' scores
+            data[skill.name]["T"].extend(dict.fromkeys(
+                (vec(v), int(skill.subgoal(v))) for v in visited))
         return visited[-1], ok
 
     if source == "random":

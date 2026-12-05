@@ -4,8 +4,8 @@
     python -m experiments.predict --layout generated      # Experiment 2: runs the chains
     python -m experiments.failures --layout generated     # this: the failure distribution
 
-No new runs: experiments.predict already ran every chain from the start of the game (10 seeds x
---runs runs per chain and model) and stored the label of every run (diagnostics.label.label,
+No new runs: experiments.predict already ran every chain from the start of the game (every seed of
+experiments.matrix x --runs runs per chain and model) and stored the label of every run (diagnostics.label.label,
 first failure wins). This script counts those labels:
 
     L1        I' refused a start that would have worked

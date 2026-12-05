@@ -102,12 +102,18 @@ def extend_chain(env, chain, s, model, records, prev_true_state):
 
 MODELS = {"true": TrueModel, "flawed": HandFlawedModel, "tree": TreeModel}
 
+# Default number of seeds of every experiment (Stage 0, Experiments 1-3). One TreeModel is
+# trained per seed, and in a world without randomness a tree is right or wrong for every run
+# alike, so the number of seeds -- not the runs per seed -- sets how precise the results of the
+# learned models are. Fixed before the v2 rerun, not tuned to any result.
+SEEDS = 30
+
 
 def main():
     p = argparse.ArgumentParser()
     add_world_args(p)
     p.add_argument("--model", choices=MODELS, default="true")
-    p.add_argument("--seeds", type=int, default=10)
+    p.add_argument("--seeds", type=int, default=SEEDS)
     p.add_argument("--runs", type=int, default=50)
     p.add_argument("--out", default="logs")
     # Knobs of --model tree; see TreeModel in learning/models.py for what they mean

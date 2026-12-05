@@ -263,3 +263,15 @@ def test_tree_model_is_a_drop_in_for_the_execution_loop():
         labels.add(label(records)[0])
     assert labels <= {"ok", "L1", "L2", "L3_early", "L3_late", "L4", "other"}
     assert len(labels) > 1
+
+
+def test_stuck_runs_give_each_T_example_once():
+    """A run that is stuck repeats one state until the step limit; its T' examples are counted
+    once per run, not once per step."""
+    from learning.data import collect, TRIES
+    from skills.library import SKILLS
+    n = 5
+    data = collect("random", n, 0, skills={"make_iron_pickaxe": SKILLS["make_iron_pickaxe"]},
+                   layout="generated")["make_iron_pickaxe"]
+    assert data["I"] and sum(1 - y for _, y in data["I"])      # some runs failed (were stuck)
+    assert len(data["T"]) <= 2 * TRIES * n                       # at most 2 distinct states a run

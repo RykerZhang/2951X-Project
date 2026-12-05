@@ -51,7 +51,7 @@ from pathlib import Path
 
 from env.cli import add_world_args, apply_world_args, world_tag
 from env.world import Env, features
-from experiments.run import extend_chain
+from experiments.run import extend_chain, SEEDS
 from experiments.stage0 import IN_CHAINS
 from diagnostics.label import label
 from learning.data import play_state, uses, TRIES
@@ -297,7 +297,7 @@ def summary(a_args, results, tag) -> str:
 def main():
     p = argparse.ArgumentParser()
     add_world_args(p)
-    p.add_argument("--seeds", type=int, default=10)
+    p.add_argument("--seeds", type=int, default=SEEDS)
     p.add_argument("--ns", type=int, nargs="*", default=[5, 20, 200],
                    help="training data of the learned models; none = true rules only")
     p.add_argument("--starts", type=int, default=200, help="start states per A (or pair) and seed")

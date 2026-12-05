@@ -32,6 +32,7 @@ from env.cli import add_world_args, apply_world_args, world_tag
 from learning.data import collect, SOURCES
 from learning.models import TreeModel
 from learning.report import evaluate
+from experiments.run import SEEDS
 from skills.library import CHAINS
 
 # Skills in the order they first appear in a chain (ties by name, so the order is the same in
@@ -106,7 +107,7 @@ def summary(a, results, tag) -> str:
 def main():
     p = argparse.ArgumentParser()
     add_world_args(p)
-    p.add_argument("--seeds", type=int, default=10)
+    p.add_argument("--seeds", type=int, default=SEEDS)
     p.add_argument("--ns", type=int, nargs="+", default=[5, 20, 50, 200])
     p.add_argument("--heldout", type=int, default=300, help="held-out runs per skill and source")
     p.add_argument("--source", choices=SOURCES, default="play")
