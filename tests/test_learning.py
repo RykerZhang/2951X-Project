@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("sklearn")
 
-from env.world import Env, features, FEATURE_NAMES
+from env.world import Env, features, FEATURE_NAMES, reachable, region
 from skills.library import SKILLS, CHAINS
 from experiments import run as experiments_run
 from experiments.run import in_D, run_chain
@@ -63,17 +63,17 @@ def test_learned_model_sees_only_features():
     Here they differ only in the random collect rolls still to come, which f(s) cannot see;
     this gap between f(s) and the full state is where L2 comes from."""
     skill = SKILLS["mine_stone"]
-    s = Env(seed=0).reset(pos=(6, 2), inventory={"wood_pickaxe": 1})
-    s.durability["pickaxe"] = 5                          # exactly enough if no roll fails
+    s = Env(seed=0).reset(inventory={"wood_pickaxe": 1})
+    s.durability["pickaxe"] = 6                          # exactly enough if no roll fails
     lucky = next(Env(seed=i, collect_fail=0.3) for i in range(100)
                  if in_D(Env(seed=i, collect_fail=0.3), skill, s))
     unlucky = next(Env(seed=i, collect_fail=0.3) for i in range(100)
                    if not in_D(Env(seed=i, collect_fail=0.3), skill, s))
     assert in_D(lucky, skill, s) and not in_D(unlucky, skill, s)
     model = TreeModel(seed=0, n=30, source="random")
-    other = Env(seed=0).reset(pos=(8, 4), inventory={"wood_pickaxe": 1})
-    other.durability["pickaxe"] = 5
-    assert vec(s) == vec(other)                          # different cell, same features
+    other = s.copy()                                     # another forest cell, same features
+    other.pos = next(c for c in sorted(reachable(s)) if c != s.pos and region(s, c) == "forest")
+    assert vec(s) == vec(other)
     assert model.can_start(skill, s) == model.can_start(skill, other)
     assert model.is_done(skill, s) == model.is_done(skill, other)
 
@@ -240,11 +240,16 @@ def test_report_fractions_add_up():
 
 def test_chains_succeed_with_trees_in_the_deterministic_world():
     """Validation condition for the learned rules: trained on chain states with no randomness,
-    every chain still succeeds."""
+    every chain that succeeds with the true rules still succeeds, and the others still break
+    at the same handoff (L4)."""
+    from learning.models import TrueModel
     model = TreeModel(seed=0, n=20, source="chain")
     for chain in CHAINS.values():
         env = Env(seed=0)
-        assert label(run_chain(env, chain, env.reset(), model))[0] == "ok"
+        expected = label(run_chain(env, chain, env.reset(), TrueModel()))
+        env = Env(seed=0)
+        got = label(run_chain(env, chain, env.reset(), model))
+        assert got[0] == expected[0] and got[1].get("pos") == expected[1].get("pos"), chain
 
 
 def test_tree_model_is_a_drop_in_for_the_execution_loop():
@@ -253,7 +258,7 @@ def test_tree_model_is_a_drop_in_for_the_execution_loop():
     labels = set()
     for i in range(40):
         env = Env(seed=i, **world)
-        records = run_chain(env, CHAINS["iron_pickaxe"], env.reset(), model)
+        records = run_chain(env, CHAINS["v1/iron_pickaxe"], env.reset(), model)
         json.dumps(records)                                      # log records stay JSON-serializable
         labels.add(label(records)[0])
     assert labels <= {"ok", "L1", "L2", "L3_early", "L3_late", "L4", "other"}

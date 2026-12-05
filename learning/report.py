@@ -1,7 +1,7 @@
 """Per-skill report for the learned I' and T' (owned by the learning lane).
 
     python -m learning.report --n 200 --layout generated
-    python -m learning.report --n 200 --layout generated --collect-fail 0.2 --map 40x20
+    python -m learning.report --n 200 --layout generated --collect-fail 0.2 --map 40x40
 
 Stage 0 of the proposal: trains one TreeModel, prints the learned rules, and checks every skill
 on held-out real runs from ALL start-state distributions ("play", "chain", "random"), whichever

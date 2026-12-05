@@ -22,12 +22,12 @@ def test_defaults_are_the_deterministic_main_map():
 
 
 def test_every_flag_is_passed_on_and_named():
-    a = parse("--map", "40x20", "--layout", "generated", "--collect-fail", "0.3",
+    a = parse("--map", "40x40", "--layout", "generated", "--collect-fail", "0.3",
               "--durability", "6")
     assert apply_world_args(a) == {"layout": "generated", "collect_fail": 0.3,
                                    "pickaxe_durability": 6}
     assert world.MAP.width == 40
-    assert world_tag(a) == "generated+fail0.3+dur6+map40x20"
+    assert world_tag(a) == "generated+fail0.3+dur6+map40x40"
 
 
 @pytest.mark.parametrize("model", ["true", "tree"])

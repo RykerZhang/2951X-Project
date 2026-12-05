@@ -81,23 +81,26 @@ def _end_of_a(env, s, a, model):
 
 def test_b_with_nothing_to_do_is_counted_apart():
     """After walk_to_mine the wood pickaxe is already in the bag: make_wood_pickaxe is "done",
-    not run, and not part of the cell."""
+    not run, and not part of the cell. (Main map: on the tiny test map, extra collecting in the
+    play detours can use up the few stones there are.)"""
+    from env.world import use_map
+    use_map("20x20")
     world = dict(layout="generated")
     for env, s in full_start_states("walk_to_mine", 0, 10, world):
         a_ok, res = pair_runs(copy.deepcopy(env), copy.deepcopy(s), "walk_to_mine",
                               ["make_wood_pickaxe", "mine_stone"], TrueModel())
-        assert a_ok and res["make_wood_pickaxe"] == "done" and res["mine_stone"] == "ok"
+        assert a_ok and res["make_wood_pickaxe"] == "done" and res["mine_stone"] in ("ok", "done")
 
 
 def test_matrix_writes_json_and_summary(tmp_path):
-    subprocess.run([sys.executable, "-m", "experiments.matrix", "--map", "10x5",
+    subprocess.run([sys.executable, "-m", "experiments.matrix", "--map", "10x10",
                     "--layout", "generated", "--seeds", "2", "--ns", "5", "--starts", "5",
                     "--workers", "2", "--out", str(tmp_path)], check=True)
-    data = json.loads((tmp_path / "generated+map10x5.json").read_text())
+    data = json.loads((tmp_path / "generated+map10x10.json").read_text())
     for version in ("chain", "full"):
         cell = data["results"][0][version]["true"]["get_wood->walk_to_base"]
         assert cell["starts"] == 5 and 0 <= cell["b_ok"] <= cell["a_ok"] <= 5
         assert set(data["results"][1][version]) == {"true", "n=5"}
     assert len(data["results"][0]["full"]["true"]) == len(FULL_PAIRS)
-    md = (tmp_path / "generated+map10x5.md").read_text()
+    md = (tmp_path / "generated+map10x10.md").read_text()
     assert "## Full matrix: P(B ok | A ok)" in md and "chain version vs full matrix" in md

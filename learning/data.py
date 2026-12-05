@@ -33,13 +33,14 @@ This module uses only the shared contracts of env/ and skills/ and never imports
 import random
 import warnings
 
-from env.world import Env, features, FEATURE_NAMES, MAP
+from env.world import Env, features, FEATURE_NAMES, MAP, reachable
 from skills.library import SKILLS, CHAINS
 
 # Largest count of each item that a random start state may hold. World owner: when you add an
 # item to the world, add it here too (test_random_states_vary_every_feature fails until you do).
-INVENTORY_MAX = {"wood": 6, "stone": 6, "coal": 2, "iron": 2, "wood_pickaxe": 1,
-                 "stone_pickaxe": 1, "iron_pickaxe": 1, "furnace": 1, "workbench": 1}
+INVENTORY_MAX = {"wood": 8, "stone": 6, "coal": 2, "iron": 2, "wood_pickaxe": 1,
+                 "stone_pickaxe": 1, "iron_pickaxe": 1, "furnace": 1, "workbench": 1,
+                 "wood_sword": 1, "stone_sword": 1, "iron_sword": 1}
 
 # Worlds used for training and for held-out evaluation never share a seed with each other, nor
 # with the experiment worlds (experiments/run.py uses seeds far below 10**9).
@@ -62,10 +63,12 @@ def vec(s) -> tuple:
 
 
 def random_state(env, rng):
-    """A uniformly random start state: any cell, any inventory within INVENTORY_MAX, any
-    remaining tool durability. The layout comes from env.reset(), so it follows env's layout."""
+    """A uniformly random start state: any empty cell the agent could have walked to, any
+    inventory within INVENTORY_MAX, any remaining tool durability. The layout comes from
+    env.reset(), so it follows env's layout."""
     inv = {item: rng.randint(0, top) for item, top in INVENTORY_MAX.items()}
-    s = env.reset(pos=(rng.randrange(MAP.width), rng.randrange(MAP.height)), inventory=inv)
+    s = env.reset(inventory=inv)
+    s.pos = rng.choice(sorted(reachable(s)))
     for tool, full in s.durability.items():
         s.durability[tool] = rng.randint(0, full)
     return s

@@ -6,8 +6,8 @@ from env.world import Env, MAPS, use_map
 def add_world_args(p):
     """Add --map and the three randomness knobs of Env to an argparse parser."""
     g = p.add_argument_group("world")
-    g.add_argument("--map", choices=MAPS, default="20x10",
-                   help="20x10 = main experiments, 40x20 = extra experiment, 10x5 = tests only")
+    g.add_argument("--map", choices=MAPS, default="20x20",
+                   help="20x20 = main experiments, 40x40 = extra experiment, 10x10 = tests only")
     g.add_argument("--layout", choices=Env.LAYOUTS, default="fixed",
                    help="fixed = default layout (validation), generated = new world each episode")
     g.add_argument("--collect-fail", type=float, default=0.0, help="Env collect_fail")
@@ -28,6 +28,6 @@ def world_tag(a) -> str:
         tag += f"+fail{a.collect_fail}"
     if a.durability != 10:
         tag += f"+dur{a.durability}"
-    if a.map != "20x10":
+    if a.map != "20x20":
         tag += f"+map{a.map}"
     return tag

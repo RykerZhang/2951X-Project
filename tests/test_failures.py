@@ -26,7 +26,7 @@ def test_counts_add_up_to_the_failed_runs():
 
 
 def test_failures_reads_the_runs_of_experiment_2(tmp_path):
-    world = ["--map", "10x5", "--layout", "generated"]
+    world = ["--map", "10x10", "--layout", "generated"]
     subprocess.run([sys.executable, "-m", "experiments.matrix", *world, "--seeds", "2",
                     "--ns", "5", "--starts", "5", "--workers", "2", "--out", str(tmp_path)],
                    check=True)
@@ -35,11 +35,11 @@ def test_failures_reads_the_runs_of_experiment_2(tmp_path):
                    check=True)
     subprocess.run([sys.executable, "-m", "experiments.failures", *world,
                     "--predict", str(tmp_path), "--out", str(tmp_path / "f")], check=True)
-    md = (tmp_path / "f" / "generated+map10x5.md").read_text()
+    md = (tmp_path / "f" / "generated+map10x10.md").read_text()
     assert "Share of failed runs per label (H1)" in md and "Where the chains break" in md
-    assert (tmp_path / "f" / "generated+map10x5.png").stat().st_size > 0
+    assert (tmp_path / "f" / "generated+map10x10.png").stat().st_size > 0
     # no Experiment 2 runs for this world -> refused
-    r = subprocess.run([sys.executable, "-m", "experiments.failures", "--map", "10x5",
+    r = subprocess.run([sys.executable, "-m", "experiments.failures", "--map", "10x10",
                         "--predict", str(tmp_path), "--out", str(tmp_path / "f")],
                        capture_output=True, text=True)
     assert r.returncode != 0 and "experiments.predict" in r.stderr

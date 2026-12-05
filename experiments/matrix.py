@@ -8,11 +8,11 @@ Each cell is the probability that skill B succeeds right after skill A, outside 
 Two versions are built, with the same models:
 
   full matrix (the proposal's): every ordered pair A -> B (A != B) of the skills used in the
-      chains (12 skills; walk_to_forest and walk_to_furnace are in no chain, so no learned
-      model exists for them). A starts from "random states inside its initiation set":
+      chains (skills in no chain, e.g. walk_to_forest and walk_to_furnace, have no learned
+      model and are left out). A starts from "random states inside its initiation set":
       states drawn the "play" way (learning/data.py) toward ANY place where A is used in a
       chain, kept only if inside A's TRUE initiation set I_A. The same starts serve every B.
-  chain version: only the 14 pairs that are next to each other in a chain, and A starts from
+  chain version: only the pairs that are next to each other in a chain, and A starts from
       play states toward a place where A is followed by B, i.e. from states like the ones a
       chain meets. Experiment 2 compares the predictions of both versions with real chains:
       the proposal names "the start states differ inside a chain" as one reason a prediction

@@ -1,35 +1,58 @@
-"""Skill library (owned by the skills owner).
+"""Skill library (owned by the skills owner). Version v2; v1 is the git tag v1-world.
 
-Each skill defines only three functions and only guarantees its own subgoal; it does not know
+Each skill defines only these functions and only guarantees its own subgoal; it does not know
 which skill comes before or after it:
     subgoal(s)    T_o: is the subgoal reached? (full state, judged by the simulator)
     initiation(f) I_o: can the skill start? (may only look at the features f(s))
     policy(s, t)  what to do at step t (a fixed script)
+    declared(f, places) / declared_done(f, places)
+                  what the skill DECLARES it achieves, written on features: its subgoal and
+                  nothing else (see skills/planner.py, which builds chains from these). places
+                  maps a placed station to the region id it was placed in.
+    moves         whether the policy moves the agent (walking and collecting skills do)
 The execution loop lives in experiments/run.py; skills never run themselves.
 
 The true initiation I_o of every skill is written so that, in a world with no randomness, it
-holds exactly when a run of the skill would succeed (D_o), as far as f(s) can tell. The only
-gaps left are things f(s) cannot see: the random rolls of the world, and whether the cell under
-the agent is empty when placing a station. A start outside I_o is a handoff problem (L4); a
-start inside I_o that still fails comes from such a gap (L2).
+holds exactly when a run of the skill would succeed (D_o), as far as f(s) can tell. The world
+generation rules (env/world.py) make sure resources are always enough and reachable, so the
+only gaps left are things f(s) cannot see: the random rolls of the world, and whether a free
+cell is next to the agent when placing a station. A start outside I_o is a handoff problem
+(L4); a start inside I_o that still fails comes from such a gap (L2).
 
 Shared design conventions (follow them; never change a skill to create or avoid a break type):
-    - There is one navigation skill, WalkTo(target); each target gives one skill walk_to_<target>
-      with its own subgoal (and its own learned I' / T'). It walks x first, then y, like
-      CollectNearest, and stops as soon as it has arrived:
+    - Walking finds a shortest path over empty ground (breadth-first search, neighbours tried in
+      the fixed order E, W, S, N) and stops as soon as it has arrived. There is one navigation
+      skill, WalkTo(target); each target gives one skill walk_to_<target>:
         target is a region (forest, base, mine)        -> arrived when inside the region
         target is a station (workbench, furnace)       -> arrived when it is nearby (3x3)
       It does not know which skill comes next; the chain says where to walk.
-    - Crafting and placing skills act in place and never move; their initiation is read off the
-      recipe in env/world.py (items needed, stations nearby)
-    - Collecting skills walk to the nearest cell of the resource in the current region and
-      collect until they hold enough; "enough" is what the whole tech tree uses of that item
+    - Crafting skills act in place and never move; placing skills put the station on the first
+      free neighbouring cell (E, W, S, N) that walls nothing off (never wall yourself in). If
+      no neighbouring cell can take it without walling something off (e.g. the agent stands
+      at the end of a mined tunnel), the placing skill first walks to the nearest cell that
+      has such a neighbour. This walk is rare and not declared (moves stays False): like any
+      undeclared side effect, it can only show up as a handoff break (L4). Their initiation is
+      read off the recipe in env/world.py (items needed, stations nearby).
+    - Collecting skills walk, from wherever the agent is, to the nearest reachable cell next to
+      the resource in its home region (forest for trees, mine otherwise) and collect until they
+      hold enough; "enough" is what the whole tech tree uses of that item. (v1: they had to
+      start in the home region; with path-finding that limit is no longer real.)
 """
-from env.world import Move, Collect, Craft, State, region, nearby, PICKAXES, PLACED, RECIPES
+from collections import deque
+
+from env.world import (Move, Collect, Craft, State, region, nearby, walkable, NEIGHBOURS,
+                       blocks_nothing,
+                       PICKAXES, PLACED, RECIPES, REGION_ID, INVENTORY_CAP, tech_tree_total,
+                       MAP)
+
+# What a newly made pickaxe declares about its durability: a new, usable pickaxe. The planner
+# only needs "enough"; the real durability is the Env knob.
+NEW_PICKAXE_DURABILITY = 10
 
 
 class Skill:
     name = ""
+    moves = False            # does the policy move the agent? (its designer always knows)
 
     def subgoal(self, s: State) -> bool:
         raise NotImplementedError
@@ -39,6 +62,61 @@ class Skill:
 
     def policy(self, s: State, t: int):
         raise NotImplementedError
+
+    def declared(self, f: dict, places: dict) -> tuple[dict, dict]:
+        """(features, places) after the skill, as far as its declared subgoal says."""
+        raise NotImplementedError
+
+    def declared_done(self, f: dict, places: dict) -> bool:
+        """Is the declared subgoal already true in the abstract state f?"""
+        raise NotImplementedError
+
+
+def first_step(s: State, goals) -> Move:
+    """The first move of a shortest path over empty ground from s.pos to any cell in `goals`
+    (breadth-first, neighbours in the fixed order E, W, S, N). Move(0, 0) -- which fails and
+    keeps the agent in place -- if the agent is already there or no goal can be reached."""
+    goals = set(goals)
+    if s.pos in goals:
+        return Move(0, 0)
+    first, todo = {s.pos: None}, deque([s.pos])
+    while todo:
+        x, y = todo.popleft()
+        for dx, dy in NEIGHBOURS:
+            c = (x + dx, y + dy)
+            if c in first or not walkable(s, c):
+                continue
+            first[c] = first[(x, y)] or (dx, dy)
+            if c in goals:
+                return Move(*first[c])
+            todo.append(c)
+    return Move(0, 0)
+
+
+def safe_spot(s: State):
+    """Where to place a station without walling anything off: the nearest cell the agent can
+    walk to (its own cell first, then breadth-first, neighbours in the order E, W, S, N) that
+    has a free neighbouring cell on which a station leaves every other reachable cell
+    reachable. Returns (cell, (dx, dy)), the offset from cell to that neighbour, or None."""
+    seen, todo = {s.pos}, deque([s.pos])
+    while todo:
+        c = todo.popleft()
+        at_c = State(c, s.inventory, s.durability, s.stations, s.resources, s.regions)
+        for dx, dy in NEIGHBOURS:
+            n = (c[0] + dx, c[1] + dy)
+            if walkable(s, n) and blocks_nothing(at_c, n):
+                return c, (dx, dy)
+        for dx, dy in NEIGHBOURS:
+            n = (c[0] + dx, c[1] + dy)
+            if n not in seen and walkable(s, n):
+                seen.add(n)
+                todo.append(n)
+    return None
+
+
+def cells_of(s: State, region_name: str):
+    xs = s.regions[region_name]
+    return ((x, y) for x in xs for y in range(MAP.height))
 
 
 # ---------- Navigation ----------
@@ -55,6 +133,7 @@ class WalkTo(Skill):
             raise ValueError(f"unknown target {target!r}")
         self.target = target
         self.name = f"walk_to_{target}"
+        self.moves = True
 
     def subgoal(self, s):
         if self.target in REGIONS:
@@ -67,14 +146,29 @@ class WalkTo(Skill):
 
     def policy(self, s, t):
         if self.target in REGIONS:
-            here, there = REGIONS.index(region(s)), REGIONS.index(self.target)
-            return Move(1 if there > here else -1, 0)
+            return first_step(s, cells_of(s, self.target))
         if self.target not in s.stations:            # nothing to walk to: stand still
             return Move(0, 0)
-        tx, ty = s.stations[self.target]
-        if tx != s.pos[0]:
-            return Move(1 if tx > s.pos[0] else -1, 0)
-        return Move(0, 1 if ty > s.pos[1] else -1)
+        sx, sy = s.stations[self.target]
+        return first_step(s, ((sx + dx, sy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+
+    # Declared: where the agent is now. A walk moves the agent, so it replaces everything the
+    # abstract state says about the agent's position (region and which stations are nearby).
+    def declared(self, f, places):
+        f = dict(f)
+        for st in STATIONS:
+            f[f"near_{st}"] = 0
+        if self.target in REGIONS:
+            f["region"] = REGION_ID[self.target]
+        else:
+            f["region"] = places[self.target]
+            f[f"near_{self.target}"] = 1
+        return f, places
+
+    def declared_done(self, f, places):
+        if self.target in REGIONS:
+            return f["region"] == REGION_ID[self.target]
+        return f[f"near_{self.target}"] == 1
 
 
 # ---------- Collecting ----------
@@ -84,14 +178,16 @@ def has_pickaxe(f, worst) -> bool:
 
 
 class CollectNearest(Skill):
-    """Walk to the nearest cell of `kind` in the current region (x first, then y) and collect
-    there until `count` items are held. Every world has `kind` in its home region `region_id`.
-    Initiation: already holding `count`, or else in `region_id` and, if `tool` is set, carrying
-    that pickaxe or better with durability for every collect still needed."""
+    """Walk next to the nearest reachable cell of `kind` in its home region and collect it,
+    until `count` items are held. Every world has enough reachable `kind` (env/world.py), and
+    the walk works from anywhere, so (unlike v1) the agent need not start in the home region.
+    Initiation: already holding `count`, or else, if `tool` is set, carrying that pickaxe or
+    better with durability for every collect still needed."""
 
     def __init__(self, name, kind, item, count, region_id, tool=None):
         self.name, self.kind, self.item, self.count = name, kind, item, count
         self.region_id, self.tool = region_id, tool
+        self.moves = True
 
     def subgoal(self, s):
         return s.inventory.get(self.item, 0) >= self.count
@@ -100,28 +196,33 @@ class CollectNearest(Skill):
         need = self.count - f[self.item]
         if need <= 0:
             return True
-        if f["region"] != self.region_id:
-            return False
         return self.tool is None or (has_pickaxe(f, self.tool) and f["durability"] >= need)
 
     def policy(self, s, t):
-        if s.resources.get(s.pos) == self.kind:
-            return Collect()
-        here = region(s)
-        cells = [p for p, k in s.resources.items() if k == self.kind and region(s, p) == here]
-        if not cells:                                # nothing to collect here: stand still
-            return Move(0, 0)
-        tx, ty = min(cells, key=lambda p: abs(p[0] - s.pos[0]) + abs(p[1] - s.pos[1]))
-        if tx != s.pos[0]:
-            return Move(1 if tx > s.pos[0] else -1, 0)
-        return Move(0, 1 if ty > s.pos[1] else -1)
+        home = REGIONS[self.region_id]               # the resource's region, not the agent's:
+        for dx, dy in NEIGHBOURS:                    # the cell next to it may be across a border
+            c = (s.pos[0] + dx, s.pos[1] + dy)
+            if s.resources.get(c) == self.kind and region(s, c) == home:
+                return Collect(dx, dy)
+        targets = [p for p, k in s.resources.items() if k == self.kind and region(s, p) == home]
+        return first_step(s, ((x + dx, y + dy) for x, y in targets for dx, dy in NEIGHBOURS))
+
+    # Declared: "I hold `count` of the item". Nothing else (frame assumption): it does not say
+    # that it walks around or that it uses up pickaxe durability.
+    def declared(self, f, places):
+        f = dict(f)
+        f[self.item] = min(INVENTORY_CAP, max(f[self.item], self.count))
+        return f, places
+
+    def declared_done(self, f, places):
+        return f[self.item] >= self.count
 
 
 # ---------- Crafting and placing ----------
 class Make(Skill):
-    """Craft `item` once, in place (make_<item>), or place the station `item` on the agent's cell
-    (place_<item>). Initiation: `item` is already held (nothing to do), or the recipe's items
-    are held and its stations are nearby."""
+    """Craft `item` once, in place (make_<item>), or place the station `item` on the first free
+    neighbouring cell that walls nothing off, walking first if there is none (place_<item>). Initiation: `item` is already held (nothing to do), or the
+    recipe's items are held and its stations are nearby."""
 
     def __init__(self, item):
         self.item = item
@@ -138,12 +239,33 @@ class Make(Skill):
             all(f[f"near_{st}"] == 1 for st in self.recipe["nearby"])
 
     def policy(self, s, t):
+        if self.item in PLACED:
+            spot = safe_spot(s)
+            if spot is not None:                     # a cell that walls nothing off: place
+                cell, (dx, dy) = spot                # there, after walking next to it if needed
+                return Craft(self.item, dx, dy) if cell == s.pos else first_step(s, [cell])
+            free = [(dx, dy) for dx, dy in NEIGHBOURS
+                    if walkable(s, (s.pos[0] + dx, s.pos[1] + dy))]
+            if free:                                 # no such cell anywhere: any free one
+                return Craft(self.item, *free[0])
         return Craft(self.item)
 
+    # Declared: "I hold the item" (the recipe's items are used up). A new pickaxe is a usable
+    # one; a placed station is next to the agent, in the agent's region.
+    def declared(self, f, places):
+        f = dict(f)
+        for k, v in self.recipe["needs"].items():
+            f[k] -= v
+        f[self.item] = min(INVENTORY_CAP, f[self.item] + 1)
+        if self.item in PICKAXES:
+            f["durability"] = NEW_PICKAXE_DURABILITY
+        if self.item in PLACED:
+            f[f"near_{self.item}"] = 1
+            places = {**places, self.item: f["region"]}
+        return f, places
 
-def tech_tree_total(item) -> int:
-    """How many of `item` the whole tech tree uses (all recipes once)."""
-    return sum(r["needs"].get(item, 0) for r in RECIPES.values())
+    def declared_done(self, f, places):
+        return f[self.item] >= 1
 
 
 SKILLS = {sk.name: sk for sk in [
@@ -156,25 +278,29 @@ SKILLS = {sk.name: sk for sk in [
     CollectNearest("mine_iron", "iron", "iron", tech_tree_total("iron"), region_id=2,
                    tool="stone_pickaxe"),
     *(Make(item) for item in ("workbench", "furnace", "wood_pickaxe", "stone_pickaxe",
-                              "iron_pickaxe")),
+                              "iron_pickaxe", "wood_sword", "stone_sword", "iron_sword")),
 ]}
 
-# Chains used in the experiments (fixed order; the controller just calls them in sequence).
-# Each chain extends the previous one; the longest has 14 skills and visits the mine twice,
-# because iron can only be mined after going back to the base for a stone pickaxe.
-# The workbench is placed in the base; the furnace as soon as the stone for it is there, i.e.
-# next to the workbench after the first mine trip (build the base once, the usual way to play).
-# Decided before the main experiments and not changed to remove any break: placing the furnace
-# only right before make_iron_pickaxe would remove the L4 there (worth a sentence in the paper).
+# The five hand-written chains of v1, kept unchanged as controls (names "v1/<goal>").
+# Each extends the previous one; the longest has 14 skills and visits the mine twice. The
+# workbench is placed in the base; the furnace as soon as the stone for it is there, next to
+# the workbench after the first mine trip (build the base once, the usual way to play).
 _WOOD = ["get_wood", "walk_to_base", "place_workbench", "make_wood_pickaxe"]
 _STONE = _WOOD + ["walk_to_mine", "mine_stone"]
 _STONE_PICKAXE = _STONE + ["walk_to_workbench", "make_stone_pickaxe"]
-CHAINS = {
-    "wood_pickaxe":  _WOOD,                                                       # 4
-    "stone":         _STONE,                                                      # 6
-    "stone_pickaxe": _STONE_PICKAXE,                                              # 8
-    "furnace":       _STONE_PICKAXE + ["place_furnace"],                          # 9
-    "iron_pickaxe":  _STONE + ["mine_coal", "walk_to_workbench", "make_stone_pickaxe",  # 14
-                               "place_furnace", "walk_to_mine", "mine_iron", "walk_to_workbench",
-                               "make_iron_pickaxe"],
+V1_CHAINS = {
+    "v1/wood_pickaxe":  _WOOD,                                                    # 4
+    "v1/stone":         _STONE,                                                   # 6
+    "v1/stone_pickaxe": _STONE_PICKAXE,                                           # 8
+    "v1/furnace":       _STONE_PICKAXE + ["place_furnace"],                       # 9
+    "v1/iron_pickaxe":  _STONE + ["mine_coal", "walk_to_workbench", "make_stone_pickaxe",  # 14
+                                  "place_furnace", "walk_to_mine", "mine_iron",
+                                  "walk_to_workbench", "make_iron_pickaxe"],
 }
+
+# Chains used in the experiments: the v1 controls, then the chains the planner builds from the
+# skills' declared subgoals (skills/planner.py). Fixed order; the controller just calls them in
+# sequence.
+from skills.planner import generated_chains  # noqa: E402  (needs SKILLS above)
+
+CHAINS = {**V1_CHAINS, **generated_chains(SKILLS)}

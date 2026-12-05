@@ -1,22 +1,22 @@
-"""Tests for the world (world owner). Only primitive actions are used here, never skills.
-Coordinates are those of the main 10x5 map unless a test switches maps with use_map()."""
+"""Tests for the world v2 (world owner). Only primitive actions are used here, never skills.
+Most tests build a small state by hand (see world()), on the 10x10 test map unless a test
+switches maps with use_map()."""
 import pytest
 
-from env.world import (Env, Craft, Move, Collect, features, FEATURE_NAMES, MAP, MAPS, region,
-                       region_at, use_map, pickaxe_tier)
+from env.world import (Env, State, Craft, Move, Collect, features, FEATURE_NAMES, MAP, MAPS,
+                       region, use_map, pickaxe_tier, reachable, walkable, TECH_TREE_TOTAL,
+                       NEIGHBOURS, INVENTORY_CAP, Map)
 
-TREE = (0, 2)
-WORKBENCH = (4, 2)                       # where reset() puts a workbench from the start inventory
-FURNACE = (5, 2)                         # where reset() puts a furnace from the start inventory
-BENCH = {"workbench": 1}                 # start inventory with a workbench already placed
-STONE, IRON, COAL = (9, 2), (7, 2), (8, 2)
+# 10x10 test map regions used by the hand-built states: forest 0-3, base 4-5, mine 6-9
+REGIONS = {"forest": range(0, 4), "base": range(4, 6), "mine": range(6, 10)}
+BENCH = {"workbench": 1}
 
 
-def walk(env, s, dx, n):
-    for _ in range(n):
-        s, ok = env.step(s, Move(dx, 0))
-        assert ok
-    return s
+def world(pos=(5, 5), resources=None, stations=None, inventory=None, durability=None):
+    inv = dict(inventory or {})
+    dur = durability if durability is not None else \
+        ({"pickaxe": 10} if pickaxe_tier(inv) else {})
+    return State(pos, inv, dur, dict(stations or {}), dict(resources or {}), REGIONS)
 
 
 def do(env, s, a, times=1):
@@ -26,111 +26,97 @@ def do(env, s, a, times=1):
     return s
 
 
-# ---------- basics ----------
+E, W, S_, N = (Collect(1, 0), Collect(-1, 0), Collect(0, 1), Collect(0, -1))
+
+
+# ---------- walking ----------
 
 def test_cannot_walk_off_map():
     env = Env(seed=0)
-    s = env.reset(pos=(0, 2))
-    _, ok = env.step(s, Move(-1, 0))
+    _, ok = env.step(world(pos=(0, 0)), Move(-1, 0))
     assert ok is False
 
 
-def test_same_seed_same_world():
-    a, b = Env(seed=7, layout="generated").reset(), Env(seed=7, layout="generated").reset()
-    assert a == b
+def test_only_empty_ground_can_be_walked_on():
+    env = Env(seed=0)
+    for blocker in ({"resources": {(6, 5): "tree"}}, {"resources": {(6, 5): "stone"}},
+                    {"stations": {"workbench": (6, 5)}, "inventory": BENCH}):
+        _, ok = env.step(world(**blocker), Move(1, 0))
+        assert ok is False, blocker
+    s, ok = env.step(world(), Move(1, 0))
+    assert ok and s.pos == (6, 5)
+
+
+def test_moves_are_one_step_to_a_neighbour():
+    env = Env(seed=0)
+    for a in (Move(2, 0), Move(1, 1), Move(0, 0)):
+        _, ok = env.step(world(), a)
+        assert ok is False, a
 
 
 def test_step_does_not_modify_its_input():
     env = Env(seed=0)
-    s = env.reset(pos=WORKBENCH, inventory={"wood": 1})
+    s = world(resources={(6, 5): "tree"})
     before = repr(s)
-    env.step(s, Craft("wood_pickaxe"))
+    env.step(s, E)
+    env.step(s, Move(0, 1))
     assert repr(s) == before
+
+
+# ---------- collecting ----------
+
+def test_collect_acts_on_a_neighbouring_cell_only():
+    env = Env(seed=0)
+    s = world(resources={(7, 5): "tree"})
+    for a in (Collect(2, 0), Collect(0, 0), E):                  # (6, 5) is empty
+        _, ok = env.step(s, a)
+        assert ok is False, a
+    s2, ok = env.step(world(resources={(5, 4): "tree"}), N)
+    assert ok and s2.inventory["wood"] == 1
+
+
+def test_a_collected_cell_is_used_up_as_in_crafter():
+    env = Env(seed=0)
+    s = do(env, world(resources={(6, 5): "tree"}), E)
+    assert (6, 5) not in s.resources and walkable(s, (6, 5))
+    _, ok = env.step(s, E)
+    assert ok is False
 
 
 def test_trees_need_no_tool():
     env = Env(seed=0)
-    s = do(env, env.reset(pos=TREE), Collect(), 3)
-    assert s.inventory["wood"] == 3
+    s = do(env, world(resources={(6, 5): "tree"}), E)
+    assert s.inventory == {"wood": 1}
 
 
-# ---------- pickaxe tiers ----------
-
-def test_wood_pickaxe_needs_the_workbench():
+def test_inventory_holds_at_most_nine_of_an_item():
     env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=WORKBENCH, inventory={"wood": 1}), Craft("wood_pickaxe"))
-    assert ok is False                                           # no workbench placed yet
-    _, ok = env.step(env.reset(pos=(1, 2), inventory={"wood": 1, **BENCH}),
-                     Craft("wood_pickaxe"))
-    assert ok is False                                           # too far away
-    s, ok = env.step(env.reset(pos=WORKBENCH, inventory={"wood": 1, **BENCH}),
-                     Craft("wood_pickaxe"))
-    assert ok and s.inventory == {"wood": 0, "wood_pickaxe": 1, **BENCH}
+    s = do(env, world(resources={(6, 5): "tree"}, inventory={"wood": INVENTORY_CAP}), E)
+    assert s.inventory["wood"] == INVENTORY_CAP == 9
 
 
-@pytest.mark.parametrize("pos, ok", [((5, 3), True), ((3, 1), True), ((6, 2), False),
-                                     ((4, 4), False)])
-def test_nearby_is_the_3x3_square_as_in_crafter(pos, ok):
+@pytest.mark.parametrize("kind", ["stone", "coal"])
+def test_stone_and_coal_need_a_wood_pickaxe(kind):
     env = Env(seed=0)
-    _, done = env.step(env.reset(pos=pos, inventory={"wood": 1, **BENCH}), Craft("wood_pickaxe"))
-    assert done is ok
-    assert features(env.reset(pos=pos, inventory=BENCH))["near_workbench"] == int(ok)
-
-
-def test_workbench_costs_wood_and_is_placed_where_the_agent_stands():
-    env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=(5, 0), inventory={"wood": 1}), Craft("workbench"))
+    _, ok = env.step(world(resources={(6, 5): kind}), E)
     assert ok is False
-    s = env.reset(pos=(5, 0), inventory={"wood": 2})
-    assert "workbench" not in s.stations
-    s, ok = env.step(s, Craft("workbench"))
-    assert ok and s.stations["workbench"] == (5, 0) and s.inventory == {"wood": 0, **BENCH}
-
-
-def test_stations_only_go_on_an_empty_cell():
-    env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=TREE, inventory={"wood": 2}), Craft("workbench"))
-    assert ok is False                                           # a tree is there
-    _, ok = env.step(env.reset(pos=STONE, inventory={"stone": 4}), Craft("furnace"))
-    assert ok is False                                           # a stone is there
-    _, ok = env.step(env.reset(pos=WORKBENCH, inventory={"stone": 4, **BENCH}), Craft("furnace"))
-    assert ok is False                                           # the workbench is there
-
-
-def test_stone_pickaxe_needs_wood_and_stone():
-    env = Env(seed=0)
-    for inv in ({"wood": 1}, {"stone": 1}):
-        _, ok = env.step(env.reset(pos=WORKBENCH, inventory={**inv, **BENCH}),
-                         Craft("stone_pickaxe"))
-        assert ok is False, inv
-    s, ok = env.step(env.reset(pos=WORKBENCH, inventory={"wood": 1, "stone": 1, **BENCH}),
-                     Craft("stone_pickaxe"))
-    assert ok and s.inventory["stone_pickaxe"] == 1
-
-
-@pytest.mark.parametrize("cell", [STONE, COAL])
-def test_stone_and_coal_need_a_wood_pickaxe(cell):
-    env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=cell), Collect())
-    assert ok is False
-    s, ok = env.step(env.reset(pos=cell, inventory={"wood_pickaxe": 1}), Collect())
-    assert ok and s.inventory[{STONE: "stone", COAL: "coal"}[cell]] == 1
+    s, ok = env.step(world(resources={(6, 5): kind}, inventory={"wood_pickaxe": 1}), E)
+    assert ok and s.inventory[kind] == 1
 
 
 def test_iron_needs_a_stone_pickaxe():
     env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=IRON, inventory={"wood_pickaxe": 1}), Collect())
+    _, ok = env.step(world(resources={(6, 5): "iron"}, inventory={"wood_pickaxe": 1}), E)
     assert ok is False
-    s, ok = env.step(env.reset(pos=IRON, inventory={"wood_pickaxe": 1, "stone_pickaxe": 1}),
-                     Collect())
+    s, ok = env.step(world(resources={(6, 5): "iron"}, inventory={"stone_pickaxe": 1}), E)
     assert ok and s.inventory["iron"] == 1
 
 
 def test_a_better_pickaxe_also_works():
     env = Env(seed=0)
-    for cell in (STONE, IRON):
-        _, ok = env.step(env.reset(pos=cell, inventory={"iron_pickaxe": 1}), Collect())
-        assert ok, cell
+    for kind in ("stone", "iron"):
+        _, ok = env.step(world(resources={(6, 5): kind}, inventory={"iron_pickaxe": 1}), E)
+        assert ok, kind
 
 
 def test_pickaxe_tier():
@@ -142,143 +128,183 @@ def test_pickaxe_tier():
 
 # ---------- durability ----------
 
-def test_mining_uses_durability():
-    env = Env(seed=0, pickaxe_durability=1)
-    s = env.reset(pos=STONE, inventory={"wood_pickaxe": 1})
-    s, ok1 = env.step(s, Collect())
-    _, ok2 = env.step(s, Collect())
-    assert ok1 and not ok2
-
-
-def test_all_mining_shares_one_durability():
-    env = Env(seed=0, pickaxe_durability=2)
-    s = env.reset(pos=STONE, inventory={"wood_pickaxe": 1})
-    s = do(env, s, Collect(), 2)
-    s = walk(env, s, -1, STONE[0] - COAL[0])
-    _, ok = env.step(s, Collect())
-    assert ok is False
+def test_mining_uses_durability_shared_by_all_mining():
+    env = Env(seed=0)
+    s = world(resources={(6, 5): "stone", (4, 5): "coal"}, inventory={"wood_pickaxe": 1},
+              durability={"pickaxe": 1})
+    s = do(env, s, E)
+    _, ok = env.step(s, W)
+    assert ok is False and s.durability["pickaxe"] == 0
 
 
 def test_failed_collect_still_costs_durability():
     """Documented behaviour (see the env/world.py docstring)."""
     env = Env(seed=0, collect_fail=1.0)
-    s = env.reset(pos=STONE, inventory={"wood_pickaxe": 1})
-    s2, ok = env.step(s, Collect())
+    s = world(resources={(6, 5): "stone"}, inventory={"wood_pickaxe": 1})
+    s2, ok = env.step(s, E)
     assert not ok and s2.durability["pickaxe"] == s.durability["pickaxe"] - 1
+    assert s2.resources == s.resources                           # nothing was used up
 
 
 def test_crafting_any_pickaxe_resets_the_durability():
     env = Env(seed=0, pickaxe_durability=5)
-    s = env.reset(pos=WORKBENCH, inventory={"wood_pickaxe": 1, "wood": 1, "stone": 1, **BENCH})
-    s.durability["pickaxe"] = 0
+    s = world(stations={"workbench": (5, 4)},
+              inventory={"wood_pickaxe": 1, "wood": 1, "stone": 1, **BENCH},
+              durability={"pickaxe": 0})
     s = do(env, s, Craft("stone_pickaxe"))
     assert s.durability["pickaxe"] == 5
 
 
-# ---------- furnace station and the iron pickaxe ----------
+# ---------- stations ----------
 
-def test_furnace_costs_four_stone_and_is_placed_where_the_agent_stands():
+def test_workbench_costs_two_wood_and_goes_on_an_adjacent_empty_cell():
     env = Env(seed=0)
-    _, ok = env.step(env.reset(pos=(9, 0), inventory={"stone": 3}), Craft("furnace"))
-    assert ok is False
-    s = env.reset(pos=(9, 0), inventory={"stone": 4})            # no workbench needed
-    assert "furnace" not in s.stations
-    s2, ok = env.step(s, Craft("furnace"))
-    assert ok and s2.inventory["furnace"] == 1 and s2.inventory["stone"] == 0
-    assert s2.stations["furnace"] == (9, 0)
+    _, ok = env.step(world(inventory={"wood": 1}), Craft("workbench", 1, 0))
+    assert ok is False                                           # not enough wood
+    s, ok = env.step(world(inventory={"wood": 2}), Craft("workbench", 1, 0))
+    assert ok and s.stations["workbench"] == (6, 5) and s.inventory == {"wood": 0, **BENCH}
+    assert not walkable(s, (6, 5))                               # stations block the way
 
 
-def test_iron_pickaxe_needs_workbench_and_furnace_nearby():
+@pytest.mark.parametrize("where", [{"resources": {(6, 5): "tree"}},
+                                   {"stations": {"furnace": (6, 5)}},
+                                   {"pos": (9, 5)}])             # east of (9, 5) is off the map
+def test_stations_only_go_on_an_empty_cell(where):
     env = Env(seed=0)
-    inv = {"wood": 1, "coal": 1, "iron": 1, **BENCH}
-    _, ok = env.step(env.reset(pos=WORKBENCH, inventory=inv), Craft("iron_pickaxe"))
-    assert ok is False                                           # no furnace at all
-    far = env.reset(pos=WORKBENCH, inventory={**inv, "furnace": 1})
-    far.stations["furnace"] = (5, 4)                             # outside the 3x3 of (4, 2)
-    _, ok = env.step(far, Craft("iron_pickaxe"))
+    kw = {"inventory": {"wood": 2}, **where}
+    _, ok = env.step(world(**kw), Craft("workbench", 1, 0))
     assert ok is False
-    s, ok = env.step(env.reset(pos=WORKBENCH, inventory={**inv, "furnace": 1}),
-                     Craft("iron_pickaxe"))                      # furnace at (5, 2)
-    assert ok and s.inventory["iron_pickaxe"] == 1 and s.inventory["furnace"] == 1
+
+
+def test_stations_are_not_placed_on_the_agent_or_far_away():
+    env = Env(seed=0)
+    for d in ((0, 0), (2, 0), (1, 1)):
+        _, ok = env.step(world(inventory={"wood": 2}), Craft("workbench", *d))
+        assert ok is False, d
+
+
+def test_furnace_costs_four_stone_and_needs_no_workbench():
+    env = Env(seed=0)
+    _, ok = env.step(world(inventory={"stone": 3}), Craft("furnace", 0, 1))
+    assert ok is False
+    s, ok = env.step(world(inventory={"stone": 4}), Craft("furnace", 0, 1))
+    assert ok and s.stations["furnace"] == (5, 6) and s.inventory == {"stone": 0, "furnace": 1}
+
+
+# ---------- crafting ----------
+
+@pytest.mark.parametrize("pos, ok", [((6, 6), True), ((4, 4), True), ((7, 5), False),
+                                     ((5, 7), False)])
+def test_nearby_is_the_3x3_square_as_in_crafter(pos, ok):
+    env = Env(seed=0)
+    s = world(pos=pos, stations={"workbench": (5, 5)}, inventory={"wood": 1, **BENCH})
+    _, done = env.step(s, Craft("wood_pickaxe"))
+    assert done is ok
+    assert features(s)["near_workbench"] == int(ok)
+
+
+def test_wood_pickaxe_needs_a_workbench():
+    env = Env(seed=0)
+    _, ok = env.step(world(inventory={"wood": 1}), Craft("wood_pickaxe"))
+    assert ok is False
+    s, ok = env.step(world(stations={"workbench": (5, 4)}, inventory={"wood": 1, **BENCH}),
+                     Craft("wood_pickaxe"))
+    assert ok and s.inventory == {"wood": 0, "wood_pickaxe": 1, **BENCH}
+
+
+@pytest.mark.parametrize("item", ["stone_pickaxe", "stone_sword"])
+def test_stone_tools_need_wood_and_stone(item):
+    env = Env(seed=0)
+    near = {"stations": {"workbench": (5, 4)}}
+    for inv in ({"wood": 1}, {"stone": 1}):
+        _, ok = env.step(world(**near, inventory={**inv, **BENCH}), Craft(item))
+        assert ok is False, inv
+    s, ok = env.step(world(**near, inventory={"wood": 1, "stone": 1, **BENCH}), Craft(item))
+    assert ok and s.inventory[item] == 1
+
+
+@pytest.mark.parametrize("item", ["iron_pickaxe", "iron_sword"])
+def test_iron_tools_need_workbench_and_furnace_nearby(item):
+    env = Env(seed=0)
+    inv = {"wood": 1, "coal": 1, "iron": 1, "furnace": 1, **BENCH}
+    _, ok = env.step(world(stations={"workbench": (5, 4)}, inventory=inv), Craft(item))
+    assert ok is False                                           # no furnace placed
+    far = world(stations={"workbench": (5, 4), "furnace": (5, 7)}, inventory=inv)
+    _, ok = env.step(far, Craft(item))
+    assert ok is False                                           # furnace outside the 3x3
+    s, ok = env.step(world(stations={"workbench": (5, 4), "furnace": (6, 6)}, inventory=inv),
+                     Craft(item))
+    assert ok and s.inventory[item] == 1
 
 
 @pytest.mark.parametrize("missing", ["wood", "coal", "iron"])
 def test_iron_pickaxe_needs_wood_coal_and_iron(missing):
     env = Env(seed=0)
     inv = {"wood": 1, "coal": 1, "iron": 1, "furnace": 1, **BENCH, missing: 0}
-    _, ok = env.step(env.reset(pos=WORKBENCH, inventory=inv), Craft("iron_pickaxe"))
+    s = world(stations={"workbench": (5, 4), "furnace": (6, 6)}, inventory=inv)
+    _, ok = env.step(s, Craft("iron_pickaxe"))
     assert ok is False
 
 
-def test_reset_places_stations_only_if_the_inventory_has_them():
-    env = Env(seed=0)
-    assert env.reset().stations == {}
-    assert env.reset(inventory={"furnace": 1}).stations == {"furnace": FURNACE}
-    assert env.reset(inventory=BENCH).stations == {"workbench": WORKBENCH}
+def test_the_whole_tech_tree_uses_crafter_quantities():
+    assert TECH_TREE_TOTAL == {"tree": 8, "stone": 6, "coal": 2, "iron": 2}
 
 
-def test_near_furnace_feature():
-    env = Env(seed=0)
-    assert features(env.reset(pos=FURNACE))["near_furnace"] == 0         # no furnace yet
-    s = env.reset(pos=FURNACE, inventory={"furnace": 1})
-    assert features(s)["near_furnace"] == 1
-    s = walk(env, s, 1, 2)
-    assert features(s)["near_furnace"] == 0
-
-
-# ---------- randomness ----------
-
-def test_collect_fail_knob():
-    always, never = Env(seed=0, collect_fail=1.0), Env(seed=0, collect_fail=0.0)
-    for env, expected in ((always, False), (never, True)):
-        s = env.reset(pos=TREE)
-        for _ in range(20):
-            s, ok = env.step(s, Collect())
-            assert ok is expected
-
+# ---------- reset and generation ----------
 
 def test_unknown_layout_is_rejected():
     with pytest.raises(ValueError):
         Env(layout="noisy")
 
 
+def test_start_position_must_be_empty():
+    s = Env(seed=0).reset()
+    tree = next(c for c, k in s.resources.items() if k == "tree")
+    with pytest.raises(ValueError):
+        Env(seed=0).reset(pos=tree)
+
+
+def test_reset_places_stations_only_if_the_inventory_has_them():
+    env = Env(seed=0)
+    assert env.reset().stations == {}
+    s = env.reset(inventory={"furnace": 1, **BENCH})
+    assert set(s.stations) == {"workbench", "furnace"}
+    assert all(region(s, c) == "base" and c in reachable(s) | {c} for c in s.stations.values())
+
+
 @pytest.mark.parametrize("name", list(MAPS))
-def test_fixed_layout_is_the_default_layout(name):
+def test_fixed_layout_is_one_world_for_every_seed(name):
     use_map(name)
-    for seed in range(20):
-        s = Env(seed=seed).reset(inventory={"furnace": 1, **BENCH})
-        assert s.pos == MAP.start and s.regions == MAP.regions
-        assert s.resources == {**{t: "tree" for t in MAP.trees},
-                               **{cell: kind for kind, cell in MAP.mine.items()}}
-        assert s.stations == {"workbench": MAP.workbench, "furnace": MAP.furnace}
+    worlds = {repr(Env(seed=seed).reset()) for seed in range(10)}
+    assert len(worlds) == 1
 
 
 @pytest.mark.parametrize("name", list(MAPS))
 def test_generated_worlds_follow_the_rules(name):
     use_map(name)
     g = MAP.gen
-    home = {"tree": "forest", "stone": "mine", "coal": "mine", "iron": "mine",
-            "workbench": "base", "furnace": "base"}
-    for seed in range(300):
-        s = Env(seed=seed, layout="generated").reset(inventory={"furnace": 1, **BENCH})
+    home = {"tree": "forest", "stone": "mine", "coal": "mine", "iron": "mine"}
+    for seed in range(100 if name != "40x40" else 20):
+        s = Env(seed=seed, layout="generated").reset()
         r = s.regions
         # region borders: forest | base | mine tile the map, widths within the ranges
         assert [x for k in ("forest", "base", "mine") for x in r[k]] == list(range(MAP.width))
         assert g["forest_width"][0] <= len(r["forest"]) <= g["forest_width"][1]
         assert g["base_width"][0] <= len(r["base"]) <= g["base_width"][1]
-        assert len(r["mine"]) >= 2
-        # counts within the ranges, so every kind appears at least once
-        kinds = list(s.resources.values())
-        for kind in ("tree", "stone", "coal", "iron"):
-            assert g[kind][0] <= kinds.count(kind) <= g[kind][1], (seed, kind)
-        # every object in its home region, iron only in the deeper half, no overlaps
-        for cell, kind in list(s.resources.items()) + [(c, k) for k, c in s.stations.items()]:
+        # every resource in its home region, iron only in the deeper half, base empty
+        for cell, kind in s.resources.items():
             assert region(s, cell) == home[kind], (seed, kind, cell)
         deep = r["mine"].start + len(r["mine"]) // 2
         assert all(c[0] >= deep for c, k in s.resources.items() if k == "iron")
-        cells = list(s.resources) + list(s.stations.values())
-        assert len(cells) == len(set(cells)), (seed, cells)
-        assert region(s) == "forest"
+        # start: empty cell in the forest; the world can be finished from it
+        assert region(s) == "forest" and walkable(s, s.pos)
+        reach = reachable(s)
+        for kind, need in TECH_TREE_TOTAL.items():
+            ok = sum(1 for (x, y), k in s.resources.items() if k == kind and
+                     any((x + dx, y + dy) in reach for dx, dy in NEIGHBOURS))
+            assert ok >= need, (seed, kind)
+        for xs in r.values():
+            assert any(x in xs for x, _ in reach)
 
 
 def test_generated_worlds_differ():
@@ -286,8 +312,13 @@ def test_generated_worlds_differ():
     assert len(worlds) == 50
 
 
+def test_same_seed_same_world():
+    a, b = Env(seed=7, layout="generated").reset(), Env(seed=7, layout="generated").reset()
+    assert a == b
+
+
 def test_region_borders_move_between_generated_worlds():
-    use_map("20x10")
+    use_map("20x20")
     borders = {Env(seed=seed, layout="generated").reset().regions["base"].start
                for seed in range(100)}
     assert len(borders) > 1
@@ -297,9 +328,14 @@ def test_region_borders_move_between_generated_worlds():
 def test_same_seed_same_episode(layout):
     """Determinism over a whole episode (collect rolls included), not just reset()."""
     def episode(seed):
-        env = Env(seed=seed, layout=layout, collect_fail=0.3)
-        s, trace = env.reset(pos=(0, 2)), []
-        for a in [Collect()] * 10 + [Move(1, 0)] * 3 + [Collect()] * 5:
+        env = Env(seed=seed, layout=layout, collect_fail=0.5)
+        s, trace = env.reset(), []
+        for _ in range(30):
+            trees = [(dx, dy) for dx, dy in NEIGHBOURS
+                     if s.resources.get((s.pos[0] + dx, s.pos[1] + dy)) == "tree"]
+            a = Collect(*trees[0]) if trees else \
+                next(Move(dx, dy) for dx, dy in NEIGHBOURS
+                     if walkable(s, (s.pos[0] + dx, s.pos[1] + dy)))
             s, ok = env.step(s, a)
             trace.append((repr(s), ok))
         return trace
@@ -307,72 +343,42 @@ def test_same_seed_same_episode(layout):
     assert episode(3) != episode(4)
 
 
+def test_collect_fail_knob():
+    always, never = Env(seed=0, collect_fail=1.0), Env(seed=0, collect_fail=0.0)
+    for env, expected in ((always, False), (never, True)):
+        _, ok = env.step(world(resources={(6, 5): "tree"}), E)
+        assert ok is expected
+
+
 # ---------- maps ----------
 
 @pytest.mark.parametrize("name", list(MAPS))
-def test_map_is_well_formed(name):
+def test_step_limit_allows_any_path(name):
     m = MAPS[name]
-    xs = [x for r in ("forest", "base", "mine") for x in m.regions[r]]
-    assert xs == list(range(m.width))                    # regions tile the map west to east
-    assert m.max_steps == 2 * (m.width + m.height)
-    at = lambda pos: region_at(m.regions, pos)
-    assert at(m.start) == "forest"
-    assert all(at(t) == "forest" for t in m.trees)
-    assert all(at(c) == "mine" for c in m.mine.values())
-    assert at(m.workbench) == at(m.furnace) == "base"
-    assert adjacent_cells(m.workbench, m.furnace)
-    row = m.start[1]                                     # fixed layout: the start row
-    assert m.workbench[1] == row and all(c[1] == row for c in m.mine.values())
+    assert m.max_steps == m.width * m.height
 
 
-def adjacent_cells(a, b):
-    return abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1
+def test_main_maps_are_square():
+    assert {k: (m.width, m.height) for k, m in MAPS.items()} == \
+        {"10x10": (10, 10), "20x20": (20, 20), "40x40": (40, 40)}
 
 
 def test_use_map_changes_the_shared_map_in_place():
-    from env import world
-    m = world.MAP
-    use_map("20x10")
-    assert m is world.MAP and m.width == 20 and m.height == 10
-    s = Env(seed=0).reset(inventory=BENCH)
-    assert s.pos == (2, 5) and s.stations["workbench"] == (9, 5)
-    _, ok = Env(seed=0).step(Env(seed=0).reset(pos=(19, 9)), Move(1, 0))
-    assert ok is False
-    use_map("10x5")
+    from env import world as w
+    m = w.MAP
+    use_map("20x20")
+    assert m is w.MAP and m.width == 20 and m.height == 20 and m.max_steps == 400
+    use_map("10x10")
     assert m.width == 10
 
 
-# ---------- the whole tech tree ----------
-
-def longest_chain_by_hand(env):
-    """The 14-skill chain (wood -> workbench -> wood pickaxe -> stone, coal -> stone pickaxe,
-    furnace -> iron -> iron pickaxe), played with primitive actions on the default 10x5 layout."""
-    s = env.reset()                                              # (1, 2)
-    s = walk(env, s, -1, 1)                                      # tree at (0, 2)
-    s = do(env, s, Collect(), 5)
-    s = walk(env, s, 1, 4)                                       # (4, 2), in the base
-    s = do(env, s, Craft("workbench"))                           # workbench at (4, 2)
-    s = do(env, s, Craft("wood_pickaxe"))
-    s = walk(env, s, 1, 5)                                       # stone at (9, 2)
-    s = do(env, s, Collect(), 5)
-    s = walk(env, s, -1, 1)                                      # coal at (8, 2)
-    s = do(env, s, Collect())
-    s = walk(env, s, -1, 3)                                      # (5, 2), next to the workbench
-    s = do(env, s, Craft("stone_pickaxe"))
-    s = do(env, s, Craft("furnace"))                             # furnace station at (5, 2)
-    s = walk(env, s, 1, 2)                                       # iron at (7, 2)
-    s = do(env, s, Collect())
-    s = walk(env, s, -1, 2)                                      # (5, 2): workbench + furnace
-    s = do(env, s, Craft("iron_pickaxe"))
-    return s
-
-
-def test_whole_tech_tree_is_reachable_in_the_fixed_layout():
-    s = longest_chain_by_hand(Env(seed=0))
-    inv = {k: v for k, v in s.inventory.items() if v}
-    assert inv == {"wood_pickaxe": 1, "stone_pickaxe": 1, "iron_pickaxe": 1, "furnace": 1,
-                   **BENCH}
-    assert s.durability["pickaxe"] == 10                         # just made a new pickaxe
+def test_same_seed_gives_unrelated_randomness_on_different_maps():
+    """Otherwise results on 20x20 and 40x40 would be correlated seed by seed."""
+    draws = {}
+    for name in ("20x20", "40x40"):
+        use_map(name)
+        draws[name] = [Env(seed=seed).rng.random() for seed in range(20)]
+    assert all(a != b for a, b in zip(draws["20x20"], draws["40x40"]))
 
 
 # ---------- features ----------
@@ -383,17 +389,16 @@ def test_features_follow_feature_names():
 
 
 def test_feature_order_is_fixed():
-    """learning.data.vec() relies on the order; from now on new features are only appended."""
-    assert FEATURE_NAMES[:13] == ["wood", "stone", "coal", "iron", "wood_pickaxe",
-                                  "stone_pickaxe", "iron_pickaxe", "furnace", "workbench",
-                                  "durability", "region", "near_workbench", "near_furnace"]
+    """learning.data.vec() relies on the order; new features are only appended (v2: swords)."""
+    assert FEATURE_NAMES == ["wood", "stone", "coal", "iron", "wood_pickaxe",
+                             "stone_pickaxe", "iron_pickaxe", "furnace", "workbench",
+                             "durability", "region", "near_workbench", "near_furnace",
+                             "wood_sword", "stone_sword", "iron_sword"]
 
 
-def test_same_seed_gives_unrelated_randomness_on_different_maps():
-    """Otherwise results on 20x10 and 40x20 would be correlated seed by seed."""
-    draws = {}
-    for name in ("20x10", "40x20"):
-        use_map(name)
-        draws[name] = [Env(seed=seed).rng.random() for seed in range(20)]
-    use_map("10x5")
-    assert all(a != b for a, b in zip(draws["20x10"], draws["40x20"]))
+def test_near_furnace_feature():
+    s = world(stations={"furnace": (6, 5)}, inventory={"furnace": 1})
+    assert features(s)["near_furnace"] == 1
+    s.pos = (3, 5)
+    assert features(s)["near_furnace"] == 0
+    assert features(world())["near_furnace"] == 0                # no furnace yet

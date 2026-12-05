@@ -1,17 +1,19 @@
 """Execution loop, logging, and batch experiments (owned by the experiments & analysis lane).
 
-The two world conditions of the main experiments (fixed before looking at results, do not tune):
-    no randomness:    --layout fixed     --collect-fail 0   --durability 10   (the defaults)
+World conditions (fixed before looking at results, do not tune):
+    validation:       --layout fixed     --collect-fail 0   --durability 10   (the defaults)
+    main results:     --layout generated --collect-fail 0   --durability 10   (v2: the world
+                      itself never makes a run fail; randomness is an Experiment 4 knob)
     with randomness:  --layout generated --collect-fail 0.2 --durability 8
-Main experiments use --map 20x10 (the default); the extra experiment uses --map 40x20.
+Main experiments use --map 20x20 (the default); the extra experiment uses --map 40x40.
 
 Usage:
-    python -m experiments.run --model true                       # validation condition: 100% ok
+    python -m experiments.run --model true      # validation: only handoff failures (L4) are left
     python -m experiments.run --model true   --layout generated --collect-fail 0.2 --durability 8
     python -m experiments.run --model flawed --layout generated --collect-fail 0.2 --durability 8
     python -m experiments.run --model tree   --n 20 \
         --layout generated --collect-fail 0.2 --durability 8      # learned I' and T'
-    python -m experiments.run --model true   --map 40x20 \
+    python -m experiments.run --model true   --map 40x40 \
         --layout generated --collect-fail 0.2 --durability 8      # extra experiment
 """
 import argparse

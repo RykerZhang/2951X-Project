@@ -27,7 +27,7 @@ The label of every chain run (diagnostics.label.label) is stored too, for Experi
 Output, in --out (default results/predict/):
     <world>.json   every count for every seed, model and chain   (not in git; rebuilt exactly)
     <world>.md     tables, mean +- standard deviation over the seeds
-    <world>.png    real vs predicted success along every chain, one panel per model and chain
+    <world>.png    predicted vs real whole-chain success, one dot per chain
 """
 import argparse
 import json
@@ -111,23 +111,67 @@ def curves(real, matrix, models) -> dict:
     return out
 
 
+def goal_of(chain_name: str) -> str:
+    """The group of a chain: "<planner model>/<goal>" for planned chains, "v1" for the five
+    hand-written ones."""
+    return chain_name.split("#")[0] if "#" in chain_name else "v1"
+
+
+def whole(cv, m, chain_name, key) -> list:
+    """Per-seed whole-chain value (last step) of `key` ("real" or a matrix version)."""
+    return [s[-1] for s in cv[m][chain_name][key]]
+
+
+def mean(values):
+    values = [v for v in values if v == v]
+    return statistics.mean(values) if values else float("nan")
+
+
 def summary(a_args, cv, models, tag) -> str:
     n_seeds = len(next(iter(next(iter(cv.values())).values()))["real"])
+    goals = {}
+    for name in CHAINS:
+        goals.setdefault(goal_of(name), []).append(name)
+    goals = dict(sorted(goals.items(), key=lambda kv: kv[0] == "v1"))
     lines = [f"# Experiment 2, matrix vs full chains: {tag}", "",
-             f"{n_seeds} seeds, {a_args.runs} runs of every chain per seed and model. real = "
-             f"fraction of runs whose skills up to this one all ended well; chain / full = "
-             f"real success of the first skill times the cells of that matrix version. Cells: "
-             f"mean ± standard deviation over the seeds.", "",
-             "## Whole chain: real vs predicted", "",
-             "| chain | " + " | ".join(f"{m} real | {m} chain | {m} full" for m in models) + " |",
-             "|---|" + "---|" * (3 * len(models))]
-    for chain_name in CHAINS:
-        lines.append(f"| {chain_name} | " + " | ".join(
-            " | ".join(mean_sd([s[-1] for s in cv[m][chain_name][k]])
-                       for k in ("real",) + VERSIONS) for m in models) + " |")
+             f"{n_seeds} seeds, {a_args.runs} runs of every chain per seed and model, "
+             f"{len(CHAINS)} chains. real = fraction of runs whose skills up to this one all "
+             f"ended well; chain / full = real success of the first skill times the cells of "
+             f"that matrix version. Cells: mean ± standard deviation over the seeds.", "",
+             "## How well does the matrix predict whole chains?", "",
+             "Error = predicted - real success of the whole chain, per chain (mean over the "
+             "seeds), then summarised over all chains.", "",
+             "| model | version | mean abs. error | mean error | chains within ±0.10 |",
+             "|---|---|---|---|---|"]
     for m in models:
-        lines += ["", f"## Step by step: {m}", ""]
+        for v in VERSIONS:
+            err = [mean(whole(cv, m, ch, v)) - mean(whole(cv, m, ch, "real")) for ch in CHAINS]
+            err = [e for e in err if e == e]
+            lines.append(f"| {m} | {v} | {mean([abs(e) for e in err]):.3f} | {mean(err):+.3f} | "
+                         f"{sum(abs(e) <= 0.10 for e in err)} / {len(err)} |")
+    lines += ["", "## Whole chain by goal: real vs predicted (mean over the goal's chains)", "",
+              "| goal (chains) | " + " | ".join(f"{m} real | {m} chain | {m} full"
+                                                for m in models) + " |",
+              "|---|" + "---|" * (3 * len(models))]
+    for g, chains in goals.items():
+        cells = []
+        for m in models:
+            for key in ("real",) + VERSIONS:
+                per_seed = [mean([whole(cv, m, ch, key)[s] for ch in chains])
+                            for s in range(n_seeds)]
+                cells.append(mean_sd(per_seed))
+        lines.append(f"| {g} ({len(chains)}) | " + " | ".join(cells) + " |")
+    for m in models:
+        lines += ["", f"## Whole chain, every chain: {m}", "",
+                  "| chain | length | real | chain | full |", "|---|---|---|---|---|"]
+        for name, chain in CHAINS.items():
+            lines.append(f"| {name} | {len(chain)} | " + " | ".join(
+                mean_sd(whole(cv, m, name, key)) for key in ("real",) + VERSIONS) + " |")
+    for m in models:
+        lines += ["", f"## Step by step, the v1 chains: {m}", ""]
         for chain_name, chain in CHAINS.items():
+            if not chain_name.startswith("v1/"):
+                continue
             c = cv[m][chain_name]
             lines += [f"### {chain_name}", "", "| step | skill | real | chain | full |",
                       "|---|---|---|---|---|"]
@@ -139,41 +183,41 @@ def summary(a_args, cv, models, tag) -> str:
 
 
 def plot(cv, models, tag, path):
+    """Predicted vs real whole-chain success, one point per chain (mean over the seeds)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    style = {"real": dict(color="#222222", lw=2.2, label="real"),
-             "chain": dict(color="#1f77b4", lw=1.6, ls="--", label="matrix, chain version"),
-             "full": dict(color="#d62728", lw=1.6, ls=":", label="matrix, full")}
-    fig, axes = plt.subplots(len(models), len(CHAINS), figsize=(3.2 * len(CHAINS),
-                                                                 2.5 * len(models)),
-                             sharey=True, squeeze=False)
+    colors = {"generated": "#257de0", "v1": "#f47230"}     # dataviz categorical slots 1, 2
+    fig, axes = plt.subplots(len(models), len(VERSIONS),
+                             figsize=(3.4 * len(VERSIONS), 3.2 * len(models)), squeeze=False)
     for i, m in enumerate(models):
-        for j, (chain_name, chain) in enumerate(CHAINS.items()):
+        for j, v in enumerate(VERSIONS):
             ax = axes[i][j]
-            steps = list(range(1, len(chain) + 1))
-            for key in ("real",) + VERSIONS:
-                per_seed = cv[m][chain_name][key]
-                mean = [statistics.mean(s[k] for s in per_seed) for k in range(len(chain))]
-                ax.plot(steps, mean, **style[key])
-                if len(per_seed) > 1:
-                    sd = [statistics.stdev(s[k] for s in per_seed) for k in range(len(chain))]
-                    ax.fill_between(steps, [x - d for x, d in zip(mean, sd)],
-                                    [x + d for x, d in zip(mean, sd)],
-                                    color=style[key]["color"], alpha=0.12, lw=0)
-            ax.set_ylim(0, 1.05)
-            ax.set_xticks(steps)
-            ax.tick_params(labelsize=7)
+            ax.plot([0, 1], [0, 1], color="#999999", lw=1, ls="--", zorder=0)
+            for kind in ("generated", "v1"):
+                names = [n for n in CHAINS if (goal_of(n) == "v1") == (kind == "v1")]
+                ax.scatter([mean(whole(cv, m, n, v)) for n in names],
+                           [mean(whole(cv, m, n, "real")) for n in names], s=22,
+                           color=colors[kind], edgecolor="white", linewidth=0.8,
+                           label="planner chains" if kind == "generated" else "v1 chains")
+            ax.set_xlim(-0.03, 1.03)
+            ax.set_ylim(-0.03, 1.03)
+            ax.set_aspect("equal")
             ax.grid(alpha=0.3)
+            ax.tick_params(labelsize=7)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
             if i == 0:
-                ax.set_title(f"{chain_name} ({len(chain)} skills)", fontsize=9)
+                ax.set_title(f"matrix, {'chain version' if v == 'chain' else 'full'}",
+                             fontsize=9)
             if j == 0:
-                ax.set_ylabel(f"{m}\nP(ok through step)", fontsize=8)
+                ax.set_ylabel(f"{m}\nreal whole-chain success", fontsize=8)
             if i == len(models) - 1:
-                ax.set_xlabel("step in chain", fontsize=8)
-    axes[0][0].legend(fontsize=7, loc="lower left")
-    fig.suptitle(f"Experiment 2: real vs matrix-predicted chain success ({tag})", fontsize=11)
+                ax.set_xlabel("predicted (product of cells)", fontsize=8)
+    axes[0][0].legend(fontsize=7, loc="upper left", frameon=False)
+    fig.suptitle(f"Experiment 2: predicted vs real chain success ({tag}); one dot per chain",
+                 fontsize=10)
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
