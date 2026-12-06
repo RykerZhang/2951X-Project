@@ -15,19 +15,23 @@ first failure wins). This script counts those labels:
     L4        the previous skill ended well, but its end state is outside the next skill's I
     detected  (L4, L2) I' refused to start, so the agent knew it could not go on
 
-Chains are grouped by planner model and goal ("declared/iron_pickaxe": the chains the planner
-of model "declared" built for the iron pickaxe; see skills/planner.py); the five hand-written v1
-chains are one more group, "v1". A group's numbers are the mean over its chains, so every chain counts
+Only the main chains count (skills/library.py: MAIN_CHAINS, the chains that pass the proposal's
+validation condition); the chains in NOT_VALIDATED are reported apart. Chains are grouped by
+goal ("moves/iron_pickaxe": the chains the planner built for the iron pickaxe; see
+skills/planner.py); the hand-written v1 chains are one more group, "v1". A group's numbers are the mean over its chains, so every chain counts
 the same: they describe a typical chain for that goal. Chains are not pooled run by run: the
 chains of a goal share prefixes and run in the same worlds, so one failure would be counted
 once per chain that contains it.
 
 Hypotheses (proposal): H1 most failures are L4; H2 with the true rules L1 and L3 vanish but L4
-stays.
+stays. Both are judged in the world without randomness; a world with the randomness knobs on is
+one setting of Experiment 4 (the report says which). H1 is reported per chain family and per
+distinct break point as well, so that many orderings of the same skills do not decide it.
 
 Output, in --out (default results/failures/):
     <world>.md    tables, mean +- standard deviation over the seeds
     <world>.png   how often each label breaks the chains of each goal, per model
+    <world>_l4.png  L4 per chain family and model, detected / undetected
 """
 import argparse
 import json
@@ -36,10 +40,11 @@ from collections import defaultdict
 from pathlib import Path
 
 from env.cli import add_world_args, world_tag
-from skills.library import CHAINS
+from skills.library import CHAINS, MAIN_CHAINS, NOT_VALIDATED
 
 KINDS = ("L1", "L2", "L3_early", "L3_late", "L4", "other")
 WHERE_MIN = 0.01            # "where" table: handoffs with at least 1% of the failed runs
+BREAK_MIN = 0.01            # a break point breaks at least 1% of the runs of some chain
 
 
 def parse(key: str) -> tuple:
@@ -61,8 +66,28 @@ def counts(entry) -> dict:
         out["fail"] += n
         out[kind] += n
         out["detected"] += n * detected
+        if kind == "L4":
+            out["L4_detected" if detected else "L4_undetected"] += n
         out[(pos, kind)] += n
+    for key, n in entry.get("l4_worn_out", {}).items():
+        out["L4_worn_out"] += n
+    # the proposal's L1 also covers an I' that is too optimistic: the next skill started
+    # outside its true I, which the labels call an undetected L4
+    out["L1_proposal"] = out["L1"] + out["L4_undetected"]
     return out
+
+
+def family(chain_name: str) -> str:
+    """"moves" or "v1": the first part of the chain name."""
+    return chain_name.split("/")[0]
+
+
+def families() -> dict:
+    """{family: [main chains]}; the chains that fail the validation condition are left out."""
+    out = defaultdict(list)
+    for name in MAIN_CHAINS:
+        out[family(name)].append(name)
+    return {f: out[f] for f in ("moves", "v1") if f in out}
 
 
 def goal_of(chain_name: str) -> str:
@@ -72,20 +97,20 @@ def goal_of(chain_name: str) -> str:
 
 
 def groups() -> dict:
-    """{goal: [chain names]}, in the order the goals first appear (v1 last)."""
+    """{goal: [main chain names]}, in the order the goals first appear (v1 last)."""
     out = defaultdict(list)
-    for name in CHAINS:
+    for name in MAIN_CHAINS:
         out[goal_of(name)].append(name)
     return dict(sorted(out.items(), key=lambda kv: kv[0] == "v1"))
 
 
-def mean_sd(values, pct=True) -> str:
+def mean_sd(values, pct=True, digits=1) -> str:
     values = [v for v in values if v == v]
     if not values:
         return "-"
     f = 100 if pct else 1
     sd = statistics.stdev(values) if len(values) > 1 else 0.0
-    return f"{f * statistics.mean(values):.1f} ± {f * sd:.1f}"
+    return f"{f * statistics.mean(values):.{digits}f} ± {f * sd:.{digits}f}"
 
 
 def mean(values):
@@ -103,26 +128,10 @@ def per_seed(cs, chains, fn) -> list:
     return [mean([fn(cs[ch][s]) for ch in chains]) for s in range(n_seeds)]
 
 
-def summary(real, models, tag) -> str:
-    n_seeds = len(real)
-    runs = real[0][models[0]][next(iter(CHAINS))]["runs"]
-    cs = {m: {ch: [counts(r[m][ch]) for r in real] for ch in CHAINS} for m in models}
-    used = [k for k in KINDS if any(c[k] for m in models for ch in CHAINS for c in cs[m][ch])]
-    gs = groups()
-    lines = [f"# Experiment 3, failure distribution: {tag}", "",
-             f"{n_seeds} seeds, {runs} runs of every chain per seed and model (the runs of "
-             f"experiments.predict), {len(CHAINS)} chains in {len(gs)} groups (goal of the "
-             f"chain; v1 = the five hand-written chains). Every failed run has one label, the "
-             f"first failure along the chain. A group's value is the mean over its chains; "
-             f"cells: mean ± standard deviation over the seeds, in %.", "",
-             "L1 = I' refused a start that would have worked; L2 = good start, the run itself "
-             "failed; L3_early / L3_late = T' stopped too early / too late; L4 = the previous "
-             "skill ended well but its end state is outside the next skill's I; detected = I' "
-             "refused to start, so the agent knew it could not go on.", ""]
-
-    lines += ["## Share of failed runs per label (H1)", "",
-              "| goal (chains) | model | failed runs | " + " | ".join(used) + " | detected |",
-              "|---|---|---|" + "---|" * (len(used) + 1)]
+def label_table(cs, gs, models, used, title_col) -> list[str]:
+    """Share of failed runs per label, one row per group and model (H1)."""
+    lines = [f"| {title_col} | model | failed runs | " + " | ".join(used) + " | detected |",
+             "|---|---|---|" + "---|" * (len(used) + 1)]
     for g, chains in gs.items():
         for m in models:
             c = cs[m]
@@ -131,25 +140,156 @@ def summary(real, models, tag) -> str:
                          " | ".join(mean_sd(per_seed(c, chains, lambda x, k=k: share(x, k)))
                                     for k in used) +
                          f" | {mean_sd(per_seed(c, chains, lambda x: share(x, 'detected')))} |")
-    lines += ["", "failed runs = % of all runs; the label columns and detected = % of the "
-              "failed runs (chains and seeds with no failed run left out).", ""]
+    return lines
 
-    lines += ["## % of runs broken by each label (H2: compare true with the n's)", "",
-              "| goal | model | ok | " + " | ".join(used) + " | of which detected |",
-              "|---|---|---|" + "---|" * (len(used) + 1)]
-    for g, chains in gs.items():
+
+def break_points(cs, models, runs) -> dict:
+    """{model: {(previous skill, skill, label): {"chains": set, "max": highest % of runs of one
+    chain}}} for every handoff that broke at least BREAK_MIN of the runs of some chain (summed
+    over the seeds)."""
+    out = {m: {} for m in models}
+    for m in models:
+        for ch in MAIN_CHAINS:
+            chain = CHAINS[ch]
+            total = defaultdict(int)
+            for c in cs[m][ch]:
+                for k, v in c.items():
+                    if isinstance(k, tuple):
+                        total[k] += v
+            n = runs * len(cs[m][ch])
+            for (pos, kind), v in total.items():
+                if v / n < BREAK_MIN:
+                    continue
+                key = (chain[pos - 1] if pos else "(start)", chain[pos], kind)
+                bp = out[m].setdefault(key, {"chains": set(), "max": 0.0})
+                bp["chains"].add(ch)
+                bp["max"] = max(bp["max"], v / n)
+    return out
+
+
+def summary(real, models, tag, knobs_on=False, validation=None) -> str:
+    n_seeds = len(real)
+    runs = real[0][models[0]][next(iter(CHAINS))]["runs"]
+    cs = {m: {ch: [counts(r[m][ch]) for r in real] for ch in CHAINS} for m in models}
+    used = [k for k in KINDS if any(c[k] for m in models for ch in CHAINS for c in cs[m][ch])]
+    gs, fams = groups(), families()
+    lines = [f"# Experiment 3, failure distribution: {tag}", "",
+             f"{n_seeds} seeds, {runs} runs of every chain per seed and model (the runs of "
+             f"experiments.predict), {len(MAIN_CHAINS)} main chains in {len(gs)} groups (goal of the "
+             f"chain; v1 = the five hand-written chains). Every failed run has one label, the "
+             f"first failure along the chain. A group's value is the mean over its chains; "
+             f"cells: mean ± standard deviation over the seeds, in %.", "",
+             "L1 = I' refused a start that would have worked; L2 = good start, the run itself "
+             "failed; L3_early / L3_late = T' stopped too early / too late; L4 = the previous "
+             "skill ended well but its end state is outside the next skill's I; detected = I' "
+             "refused to start, so the agent knew it could not go on.", ""]
+    if knobs_on:
+        lines += ["World B: every world has its own layout (randomness of positions) and the "
+                  "randomness knobs are on (collect failures and/or a shorter pickaxe "
+                  "durability; not in Crafter). Every L2 here comes from the knobs, and so does "
+                  "every L4 marked \"worn-out pickaxe\". A failed collect only costs a retry, "
+                  "but every mining action, failed or not, costs pickaxe durability; with the "
+                  "true rules a run breaks when the pickaxe wears out: during a mining skill that "
+                  "is L2 (the skill started inside its I and did not finish), between two skills "
+                  "it is L4 (the next skill cannot start). So L2 and the worn-out L4 have one "
+                  "cause here, told apart only by when it strikes.", ""]
+    else:
+        lines += ["World A: every world has its own layout (randomness of positions); no "
+                  "collect failures, no wear knob. The world never makes a run fail here, so "
+                  "no L2 can occur (any L2 would be a bug); that is why the plot has no L2 "
+                  "bars.", ""]
+    if validation:
+        lines += ["## Validation condition (proposal)", "",
+                  "True rules, no randomness at all (fixed layout, no knobs): every main chain "
+                  "should succeed. Chains that do not are reported apart, never in the main "
+                  "results. Which chains those are is fixed on the main map (20x20), so that "
+                  "every map runs the same chains; on another map such a chain may pass.", "",
+                  "| chain | label | main |", "|---|---|---|"]
+        for ch, lab in validation.items():
+            lines.append(f"| {ch} | {lab} | {'no' if ch in NOT_VALIDATED else 'yes'} |")
+        lines.append("")
+
+    lines += ["## H1: share of failed runs per label, by chain family", "",
+              "The chain families weigh the same, whatever their number of chains. Only the "
+              "first failure of a run is labeled, so a chain that breaks early hides any "
+              "learning error after that point.", ""]
+    lines += label_table(cs, fams, models, used, "family (chains)")
+    lines += ["", "failed runs = % of all runs; the label columns and detected = % of the "
+              "failed runs (chains and seeds with no failed run left out). The large sd of "
+              "small n is no noise: the seeds split into trees that learned a rule wrong and "
+              "trees that did not (see \"in how many seeds\" below).", ""]
+
+    bps = break_points(cs, models, runs)
+    lines += ["## H1: distinct break points", "",
+              f"A break point is one handoff (previous skill -> skill) with one label that broke "
+              f"at least {100 * BREAK_MIN:.0f}% of the runs of some chain. Each counts once, "
+              f"however many chains contain it, so orderings of the same skills do not "
+              f"multiply it. Break points with different previous skills can still share one "
+              f"cause (e.g. a skill called away from the workbench after different collecting "
+              f"skills).", "",
+              "| model | break points | " + " | ".join(used) + " |",
+              "|---|---|" + "---|" * len(used)]
+    for m in models:
+        lines.append(f"| {m} | {len(bps[m])} | " + " | ".join(
+            str(sum(k[2] == kind for k in bps[m])) for kind in used) + " |")
+    lines += ["", "| previous -> skill | label | families | chains | " +
+              " | ".join(f"{m}: max % of a chain's runs" for m in models) + " |",
+              "|---|---|---|---|" + "---|" * len(models)]
+    keys = sorted({k for m in models for k in bps[m]},
+                  key=lambda k: (k[2], -max(bps[m].get(k, {"max": 0})["max"] for m in models), k))
+    for k in keys:
+        chains = set().union(*(bps[m][k]["chains"] for m in models if k in bps[m]))
+        lines.append(f"| {k[0]} -> {k[1]} | {k[2]} | "
+                     f"{', '.join(sorted({family(c) for c in chains}))} | {len(chains)} | " +
+                     " | ".join(f"{100 * bps[m][k]['max']:.1f}" if k in bps[m] else "-"
+                                for m in models) + " |")
+    lines.append("")
+
+    lines += ["## H1: share of failed runs per label, by goal", ""]
+    lines += label_table(cs, gs, models, used, "goal (chains)")
+    lines.append("")
+
+    extra = ["L4_detected", "L4_undetected"] + (["L4_worn_out"] if knobs_on else []) + \
+        ["L1_proposal"]
+    lines += ["## H2: % of runs broken by each label (compare true with the n's)", "",
+              "L4 is split into detected (I' refused to start: the agent knew) and undetected "
+              "(I' let the next skill start outside its true I)"
+              + ("; L4_worn_out = the L4 runs in which only a worn-out pickaxe kept the next "
+                 "skill from starting (bad luck with the knobs)" if knobs_on else "") +
+              ". L1_proposal = L1 + undetected L4: the proposal's L1 also covers an I' that is "
+              "too optimistic (starts the next skill outside its true I); the labels charge "
+              "that to the handoff (L4). Both readings can be taken from this table.", "",
+              "| family / goal | model | ok | " + " | ".join(used + extra) + " |",
+              "|---|---|---|" + "---|" * (len(used) + len(extra))]
+    for g, chains in {**fams, **gs}.items():
         for m in models:
             c = cs[m]
             lines.append(f"| {g} | {m} | "
                          f"{mean_sd(per_seed(c, chains, lambda x: 1 - x['fail'] / x['runs']))} | " +
                          " | ".join(mean_sd(per_seed(c, chains, lambda x, k=k: x[k] / x["runs"]))
-                                    for k in used) +
-                         f" | {mean_sd(per_seed(c, chains, lambda x: x['detected'] / x['runs']))} |")
+                                    for k in used + extra) + " |")
+    lines.append("")
+
+    lines += ["## H2: in how many seeds did the learned rules make a learning error?", "",
+              "One tree pair is learned per seed. Without randomness a tree is right or wrong "
+              "for every run alike, so the bars of the n's are mostly the share of seeds whose "
+              "tree learned a wrong rule. Cell: seeds in which at least one run of the group's "
+              "chains broke with L1 or L3 / all seeds. Errors hidden behind an earlier break "
+              "(first failure wins) are not counted.", "",
+              "| family / goal | " + " | ".join(models) + " |", "|---|" + "---|" * len(models)]
+    for g, chains in {**fams, **gs}.items():
+        cells = []
+        for m in models:
+            bad = sum(any(cs[m][ch][s][k] for ch in chains
+                          for k in ("L1", "L3_early", "L3_late"))
+                      for s in range(n_seeds))
+            cells.append(f"{bad}/{n_seeds}")
+        lines.append(f"| {g} | " + " | ".join(cells) + " |")
     lines.append("")
 
     # Where: which handoff (previous skill -> skill) gets which label, over all chains
     lines += ["## Where the chains break: handoffs", "",
-              f"Failed runs of all {len(CHAINS)} chains, summed over chains and seeds, by the "
+              f"Failed runs of the {len(MAIN_CHAINS)} main chains, summed over chains and seeds, by the "
               f"skill the label is charged to and the skill before it. % of all failed runs of "
               f"that model; handoffs with at least {100 * WHERE_MIN:.0f}% for some model. "
               f"chains = in how many chains the handoff occurs.", "",
@@ -158,7 +298,8 @@ def summary(real, models, tag) -> str:
     tally = {m: defaultdict(int) for m in models}
     in_chains = defaultdict(set)
     for m in models:
-        for ch, chain in CHAINS.items():
+        for ch in MAIN_CHAINS:
+            chain = CHAINS[ch]
             for c in cs[m][ch]:
                 for k, v in c.items():
                     if isinstance(k, tuple):
@@ -168,27 +309,91 @@ def summary(real, models, tag) -> str:
                         in_chains[(prev, chain[pos], kind)].add(ch)
     total = {m: sum(tally[m].values()) for m in models}
     keys = sorted({k for m in models for k in tally[m]},
-                  key=lambda k: -max(tally[m][k] / total[m] for m in models if total[m]))
+                  key=lambda k: (-max(tally[m][k] / total[m] for m in models if total[m]), k))
     for k in keys:
         if max(tally[m][k] / total[m] if total[m] else 0 for m in models) < WHERE_MIN:
             continue
         prev, skill, kind = k
         lines.append(f"| {prev} -> {skill} | {kind} | {len(in_chains[k])} | " + " | ".join(
             f"{100 * tally[m][k] / total[m]:.1f}" if total[m] else "-" for m in models) + " |")
+
+    lines += ["", "## Chains that fail the validation condition (reported apart)", "",
+              "They break even with the true rules and no randomness, so they are not in any "
+              "result above. % of runs per label, mean ± sd over the seeds.", "",
+              "| chain | model | ok | " + " | ".join(used + extra) + " |",
+              "|---|---|---|" + "---|" * (len(used) + len(extra))]
+    for ch in NOT_VALIDATED:
+        for m in models:
+            lines.append(f"| {ch} | {m} | "
+                         f"{mean_sd(per_seed(cs[m], [ch], lambda x: 1 - x['fail'] / x['runs']))} | "
+                         + " | ".join(mean_sd(per_seed(cs[m], [ch], lambda x, k=k: x[k] / x["runs"]))
+                                      for k in used + extra) + " |")
     return "\n".join(lines)
+
+
+def plot_l4(real, models, tag, path):
+    """L4 per family and model, split into detected / undetected (handbook: can the agent tell
+    at runtime?)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    cs = {m: {ch: [counts(r[m][ch]) for r in real] for ch in CHAINS} for m in models}
+    fams = families()
+    fig, axes = plt.subplots(1, len(fams), figsize=(3.6 * len(fams), 3.4), squeeze=False)
+    # own y scale per family
+    for ax, (f, chains) in zip(axes[0], fams.items()):
+        bottom = [0.0] * len(models)
+        for kind, color in (("L4_detected", "#ee7fac"), ("L4_undetected", "#8a3b66")):
+            h = [100 * mean(per_seed(cs[m], chains, lambda x, k=kind: x[k] / x["runs"]))
+                 for m in models]
+            ax.bar(range(len(models)), h, bottom=bottom, width=0.62, color=color,
+                   edgecolor="white", linewidth=1.5, label=kind.replace("_", " "))
+            bottom = [b + x for b, x in zip(bottom, h)]
+        ax.set_xticks(range(len(models)), models, fontsize=8)
+        ax.set_title(f"{f} ({len(chains)} chains)", fontsize=9)
+        ax.grid(axis="y", alpha=0.3)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        top = max(bottom)
+        if top > 0:
+            ax.set_ylim(0, 1.15 * top)
+            for x, b in enumerate(bottom):
+                ax.text(x, b, f"{b:.1f}", ha="center", va="bottom", fontsize=7, color="#333333")
+        else:
+            ax.set_ylim(0, 1)
+            ax.set_yticks([])
+            ax.text(0.5, 0.5, "no L4 in any run", transform=ax.transAxes, ha="center",
+                    va="center", fontsize=9, color="#555555")
+    axes[0][0].set_ylabel("% of runs broken by L4", fontsize=9)
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.02, 0.91), fontsize=8,
+               frameon=False, ncol=2)
+    fig.suptitle(f"Experiment 3: L4 detected / undetected ({tag})\nmean over the family's "
+                 f"chains; number = % of runs", fontsize=10, x=0.02, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.82))
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
 
 
 # Categorical slots 1-6 of the default palette (dataviz skill), fixed per label
 COLORS = dict(zip(KINDS, ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")))
 
 
-def plot(real, models, tag, path):
+SMALL = 1.5     # bar segments under 1.5 percentage points are written out next to the bar
+
+
+def plot(real, models, tag, path, knobs_on=False):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
 
     cs = {m: {ch: [counts(r[m][ch]) for r in real] for ch in CHAINS} for m in models}
-    used = [k for k in KINDS if any(c[k] for m in models for ch in CHAINS for c in cs[m][ch])]
+    # every label always in the legend (same colors in every world); "other" only if it occurs
+    kinds = [k for k in KINDS if k != "other" or
+             any(c[k] for m in models for ch in CHAINS for c in cs[m][ch])]
     gs = groups()
     cols = 6
     rows = -(-len(gs) // cols)
@@ -196,13 +401,18 @@ def plot(real, models, tag, path):
                              squeeze=False)
     for ax in axes.flat[len(gs):]:
         ax.axis("off")
+    top = 1.0
     for ax, (g, chains) in zip(axes.flat, gs.items()):
         bottom = [0.0] * len(models)
-        for kind in used:
+        small = [[] for _ in models]
+        for kind in kinds:
             h = [100 * mean(per_seed(cs[m], chains, lambda x, k=kind: x[k] / x["runs"]))
                  for m in models]
             ax.bar(range(len(models)), h, bottom=bottom, width=0.62, color=COLORS[kind],
-                   edgecolor="white", linewidth=1.5, label=kind)
+                   edgecolor="white", linewidth=1.5)
+            for i, v in enumerate(h):
+                if 0 < v < SMALL:
+                    small[i].append(f"{kind} {v:.1f}")
             bottom = [b + x for b, x in zip(bottom, h)]
         sd = []
         for m in models:
@@ -211,21 +421,46 @@ def plot(real, models, tag, path):
         yerr = [[min(d, b) for d, b in zip(sd, bottom)], sd]     # no bar below 0%
         ax.errorbar(range(len(models)), bottom, yerr=yerr, fmt="none", ecolor="#555555",
                     elinewidth=1, capsize=3)
+        for i, lines in enumerate(small):         # too small to see: write them out
+            if lines:
+                ax.text(i, bottom[i] + sd[i] + 1, "\n".join(lines), ha="center", va="bottom",
+                        fontsize=6, color="#333333")
+        top = max(top, max(b + d for b, d in zip(bottom, sd)))
         ax.set_xticks(range(len(models)), models, fontsize=8)
         ax.set_title(f"{g} ({len(chains)} chain{'s' if len(chains) > 1 else ''})", fontsize=9)
         ax.grid(axis="y", alpha=0.3)
         ax.set_axisbelow(True)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
+    axes.flat[0].set_ylim(0, 1.12 * top)                      # room for the written labels
     for r in range(rows):
         axes[r][0].set_ylabel("% of runs that broke", fontsize=9)
-    handles, labels = axes.flat[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper right", fontsize=8, frameon=False, ncol=len(used))
+    handles = [Patch(color=COLORS[k], label=k) for k in kinds]
+    fig.legend(handles=handles, loc="upper right", fontsize=8, frameon=False, ncol=len(kinds))
+    world = ("World B: collect failures / pickaxe wear on" if knobs_on else
+             "World A: no collect failures, no pickaxe wear, so no L2 can occur")
     fig.suptitle(f"Experiment 3: which label breaks the chains of each goal ({tag}; mean over "
-                 f"the goal's chains; error bar = sd over seeds)", fontsize=10, x=0.02, ha="left")
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+                 f"the goal's chains)\n{world}. Error bar = sd over seeds (for small n mostly "
+                 f"seeds whose tree learned a rule wrong). Labels under {SMALL}% are written "
+                 f"above the bar.", fontsize=10, x=0.02, ha="left")
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(path, dpi=130)
     plt.close(fig)
+
+
+def validation(map_name) -> dict:
+    """{chain: label} with the true rules in the world without any randomness (fixed layout, no
+    knobs): one run is enough, it is always the same."""
+    from env.world import Env, use_map
+    from experiments.run import run_chain
+    from diagnostics.label import label
+    from learning.models import TrueModel
+    use_map(map_name)
+    out = {}
+    for name, chain in CHAINS.items():
+        env = Env(seed=0)
+        out[name] = label(run_chain(env, chain, env.reset(), TrueModel()))[0]
+    return out
 
 
 def main():
@@ -241,8 +476,12 @@ def main():
     data = json.loads(src.read_text())
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"{tag}.md").write_text(summary(data["real"], data["models"], tag) + "\n")
-    plot(data["real"], data["models"], tag, out / f"{tag}.png")
+    args = data.get("args", {})
+    knobs_on = bool(args.get("collect_fail")) or args.get("durability", 10) != 10
+    (out / f"{tag}.md").write_text(summary(data["real"], data["models"], tag, knobs_on,
+                                           validation(a.map)) + "\n")
+    plot(data["real"], data["models"], tag, out / f"{tag}.png", knobs_on)
+    plot_l4(data["real"], data["models"], tag, out / f"{tag}_l4.png")
     print(f"experiment 3, {tag}: {len(data['real'])} seeds, models {data['models']} -> "
           f"{out / tag}.md / .png")
 

@@ -7,16 +7,26 @@
 Each cell is the probability that skill B succeeds right after skill A, outside full chains.
 Two versions are built, with the same models:
 
-  full matrix (the proposal's): every ordered pair A -> B (A != B) of the skills used in the
-      chains (skills in no chain, e.g. walk_to_forest and walk_to_furnace, have no learned
-      model and are left out). A starts from "random states inside its initiation set":
+  full matrix (the proposal's): "every pair of skills that can be next to each other in the
+      technology tree", i.e. every A -> B that is next to each other in some plan the planner
+      can build for some goal (skills/planner.py, both planner models: every non-redundant
+      plan) or in a v1 chain. Other orders (e.g. make_iron_pickaxe -> mine_iron) are no step of
+      any plan; they ask for more than the tech tree uses, which the world does not provide,
+      and so they would show failures that say nothing about the links. A starts from "random
+      states inside its initiation set":
       states drawn the "play" way (learning/data.py) toward ANY place where A is used in a
       chain, kept only if inside A's TRUE initiation set I_A. The same starts serve every B.
-  chain version: only the pairs that are next to each other in a chain, and A starts from
-      play states toward a place where A is followed by B, i.e. from states like the ones a
-      chain meets. Experiment 2 compares the predictions of both versions with real chains:
-      the proposal names "the start states differ inside a chain" as one reason a prediction
-      can miss, and the two versions separate it from longer dependencies.
+  chain version: only the pairs that are next to each other in a chain, one set of cells per
+      chain family ("v1", "moves"; the first part of the chain name). A starts
+      where a chain of that family calls A right before B: the start of the game, then the
+      skills before A in that chain, run with true termination, and no detours; kept only if
+      every one of them reached its subgoal (a real chain stops at the first failure). These
+      are the states a chain meets. Families are kept apart because the same pair is met in different
+      states in different families; mixed together, one family's breaks would be charged to
+      the other's chains. Experiment 2
+      compares the predictions of both versions with real chains: the proposal names "the
+      start states differ inside a chain" as one reason a prediction can miss, and the two
+      versions separate it from longer dependencies.
 
 A is always started, even if a learned I'_A would refuse: whether A may start is A's own
 business (Stage 0), the matrix is about what happens AFTER A. A run of A that does not end well
@@ -39,6 +49,7 @@ Output, in --out (default results/matrix/):
     <world>.md     tables, mean +- standard deviation over the seeds
 """
 import argparse
+from types import SimpleNamespace
 import copy
 import json
 import random
@@ -54,20 +65,47 @@ from env.world import Env, features
 from experiments.run import extend_chain, SEEDS
 from experiments.stage0 import IN_CHAINS
 from diagnostics.label import label
-from learning.data import play_state, uses, TRIES
+from learning.data import play_state, true_run, uses, TRIES
 from learning.models import TrueModel, TreeModel
 from skills.library import SKILLS, CHAINS
 
-# Chain version: adjacent pairs, in the order they first appear in the chains
-PAIRS = []
-for _chain in CHAINS.values():
-    for _a, _b in zip(_chain, _chain[1:]):
-        if (_a, _b) not in PAIRS:
-            PAIRS.append((_a, _b))
 
-# Full matrix: every ordered pair of the skills used in the chains
+
+def family(chain_name: str) -> str:
+    """The chain family: "v1" or "moves" (the first part of the chain name)."""
+    return chain_name.split("/")[0]
+
+
+# Chain version: (family, A, B) for adjacent pairs, in the order they first appear in the chains
+PAIRS = []
+for _name, _chain in CHAINS.items():
+    for _a, _b in zip(_chain, _chain[1:]):
+        if (family(_name), _a, _b) not in PAIRS:
+            PAIRS.append((family(_name), _a, _b))
+
+
+def chain_key(fam, a, b) -> str:
+    return f"{fam}:{a}->{b}"
+
+# Full matrix: every pair of chain skills that is next to each other in some plan of the planner
+# (either model) or in a v1 chain -- "can be next to each other in the technology tree"
 FULL_SKILLS = IN_CHAINS
-FULL_PAIRS = [(a, b) for a in FULL_SKILLS for b in FULL_SKILLS if a != b]
+
+
+def _tech_tree_pairs() -> list:
+    from skills.library import V1_CHAINS
+    from skills.planner import all_plans, GOALS, MODELS
+    adj = set()
+    for model in MODELS:
+        for goal in GOALS:
+            for plan in all_plans(goal, SKILLS, model):
+                adj |= set(zip(plan, plan[1:]))
+    for chain in V1_CHAINS.values():
+        adj |= set(zip(chain, chain[1:]))
+    return [(a, b) for a in FULL_SKILLS for b in FULL_SKILLS if (a, b) in adj]
+
+
+FULL_PAIRS = _tech_tree_pairs()
 
 # Worlds of this experiment: seed * 100_000 + offset + k, so they never meet the training /
 # held-out worlds (>= 10**9), the full chains of experiments.run (seed * 100_000 + run), nor
@@ -88,32 +126,50 @@ class StartA:
         return self.model.is_done(skill, s)
 
 
-def _starts(a, places, rng, offset, seed, k, world) -> list:
+def chain_state(env, chain, i):
+    """The state in which `chain` calls chain[i]: the start of the game, then chain[:i] run
+    with true termination, no detours. None if one of them does not reach its subgoal: a real
+    chain stops there and never calls chain[i] from such a state (with random collect
+    failures, e.g., mine_stone may run out of pickaxe and leave too few stones)."""
+    s = env.reset()
+    for prev in chain[:i]:
+        visited, ok = true_run(env, SKILLS[prev], s)
+        if not ok:
+            return None
+        s = visited[-1]
+    return s
+
+
+def _starts(a, places, rng, offset, seed, k, world, make_state) -> list:
     out = []
     for tries in range(TRIES * k):
         if len(out) >= k:
             break
         chain, i = rng.choice(places)
         env = Env(seed=seed * 100_000 + offset + tries, **world)
-        s = play_state(env, chain, i, rng)
-        if SKILLS[a].initiation(features(s)):
+        s = make_state(env, chain, i, rng)
+        if s is not None and SKILLS[a].initiation(features(s)):
             out.append((env, s))
     return out
 
 
-def start_states(a, b, seed, k, world) -> list:
-    """Chain version: up to k (env, state) pairs inside the true I of skill a, played toward a
-    place where a is followed by b. Same seed -> same list."""
-    places = [(chain, i) for chain, i in uses(a) if chain[i + 1:i + 2] == [b]]
-    return _starts(a, places, random.Random(f"matrix/{seed}/{a}->{b}"), WORLD_OFFSET["chain"],
-                   seed, k, world)
+def start_states(fam, a, b, seed, k, world) -> list:
+    """Chain version: up to k (env, state) pairs inside the true I of skill a, each the state in
+    which a chain of family `fam` calls a right before b. Same seed -> same list; fewer than k
+    (maybe none) if such chains rarely or never reach a inside its true I."""
+    chains = [CHAINS[name] for name in CHAINS if family(name) == fam]
+    places = [(chain, i) for chain, i in uses(a, {str(j): c for j, c in enumerate(chains)})
+              if chain[i + 1:i + 2] == [b]]
+    return _starts(a, places, random.Random(f"matrix/{seed}/{chain_key(fam, a, b)}"),
+                   WORLD_OFFSET["chain"], seed, k, world,
+                   lambda env, chain, i, rng: chain_state(env, chain, i))
 
 
 def full_start_states(a, seed, k, world) -> list:
     """Full matrix: up to k (env, state) pairs inside the true I of skill a, played toward any
     place where a is used. Same seed -> same list."""
     return _starts(a, uses(a), random.Random(f"matrix-full/{seed}/{a}"), WORLD_OFFSET["full"],
-                   seed, k, world)
+                   seed, k, world, play_state)
 
 
 def failure(records) -> str:
@@ -167,20 +223,24 @@ def one_seed(job) -> dict:
     warnings.simplefilter("ignore")
     models = {"true": TrueModel()}
     for n in a_args.ns:
-        models[f"n={n}"] = TreeModel(seed=seed, n=n, **world)
+        models[f"n={n}"] = TreeModel(seed=seed, n=n, p_start=getattr(a_args, "p_start", 0.5),
+                                     min_leaf=getattr(a_args, "min_leaf", 1),
+                                     min_leaf_I=getattr(a_args, "min_leaf_I", None), **world)
     out = {"chain": {m: {} for m in models}, "full": {m: {} for m in models}}
 
-    for a, b in PAIRS:
-        starts = start_states(a, b, seed, a_args.starts, world)
+    for fam, a, b in PAIRS:
+        starts = start_states(fam, a, b, seed, a_args.starts, world)
         for name, model in models.items():
-            cell = out["chain"][name][f"{a}->{b}"] = empty()
+            cell = out["chain"][name][chain_key(fam, a, b)] = empty()
             for env, s in starts:
                 a_ok, res = pair_runs(copy.deepcopy(env), copy.deepcopy(s), a, [b], model)
                 add(cell, a_ok, res[b] if a_ok else res)
 
     for a in FULL_SKILLS:
+        bs = [b for x, b in FULL_PAIRS if x == a]
+        if not bs:
+            continue
         starts = full_start_states(a, seed, a_args.starts, world)
-        bs = [b for b in FULL_SKILLS if b != a]
         for name, model in models.items():
             cells = {b: empty() for b in bs}
             for env, s in starts:
@@ -243,21 +303,33 @@ def summary(a_args, results, tag) -> str:
              f"although it reported success (L3_late: A stopped too late).", ""]
 
     lines += ["## Full matrix: P(B ok | A ok)", "",
-              "Rows A, columns B. A starts from play states toward any place where it is used.",
-              ""]
+              "Rows A, columns B. A starts from play states toward any place where it is used. "
+              "Only pairs that are next to each other in some plan of the tech tree "
+              f"({len(FULL_PAIRS)} pairs); empty = no plan has B right after A. These start "
+              "states include random detours, which can use up resources the tech tree needs "
+              "only once; so a rare L2 can show up here even without randomness knobs (it "
+              "never can in a chain). A low cell whose runs end in L4@B is mostly not a "
+              "handoff that breaks in a chain: a random start inside I_A often lacks what B "
+              "also needs and a chain would have made or reached earlier (e.g. the stone "
+              "pickaxe for mine_coal -> mine_iron; the workbench nearby, or the iron, for "
+              "place_furnace -> make_iron_pickaxe). The chain version below starts A where "
+              "chains really call it.", ""]
     for m in models:
         lines += [f"### {m}", "", "| A \\ B | " + " | ".join(FULL_SKILLS) + " |",
                   "|---|" + "---|" * len(FULL_SKILLS)]
         for a in FULL_SKILLS:
             lines.append(f"| {a} | " + " | ".join(
-                "·" if a == b else p_b(results, "full", m, f"{a}->{b}")
-                for b in FULL_SKILLS) + " |")
+                p_b(results, "full", m, f"{a}->{b}") if (a, b) in FULL_PAIRS else
+                ("·" if a == b else "") for b in FULL_SKILLS) + " |")
         lines.append("")
 
     lines += ["## Full matrix: P(A ok), A started inside its true I", "",
               "| A | " + " | ".join(models) + " |", rule]
     for a in FULL_SKILLS:
-        key = f"{a}->{next(b for b in FULL_SKILLS if b != a)}"   # the same for every B
+        bs = [b for x, b in FULL_PAIRS if x == a]
+        if not bs:
+            continue
+        key = f"{a}->{bs[0]}"                                     # the same for every B
         lines.append(f"| {a} | " + " | ".join(
             mean_sd([ratio(r["full"][m][key]["a_ok"], r["full"][m][key]["starts"])
                      for r in results]) for m in models) + " |")
@@ -266,27 +338,26 @@ def summary(a_args, results, tag) -> str:
               "Same pair, two start distributions for A: like inside a chain / any use of A.",
               "", "| A -> B | " + " | ".join(f"{m} chain | {m} full" for m in models) + " |",
               "|---|" + "---|" * (2 * len(models))]
-    for a, b in PAIRS:
-        key = f"{a}->{b}"
+    for fam, a, b in PAIRS:
+        key = chain_key(fam, a, b)
         lines.append(f"| {key} | " + " | ".join(
-            f"{p_b(results, 'chain', m, key)} | {p_b(results, 'full', m, key)}"
+            f"{p_b(results, 'chain', m, key)} | {p_b(results, 'full', m, f'{a}->{b}')}"
             for m in models) + " |")
 
     lines += ["", "## Chain version: P(A ok), A started inside its true I", "", head, rule]
-    for a, b in PAIRS:
-        key = f"{a}->{b}"
+    for fam, a, b in PAIRS:
+        key = chain_key(fam, a, b)
         lines.append(f"| {key} | " + " | ".join(
             mean_sd([ratio(r["chain"][m][key]["a_ok"], r["chain"][m][key]["starts"])
                      for r in results]) for m in models) + " |")
 
-    for version, pairs, title in (("chain", PAIRS, "Chain version"),
-                                  ("full", FULL_PAIRS, "Full matrix")):
+    for version, keys, title in (("chain", [chain_key(*p) for p in PAIRS], "Chain version"),
+                                 ("full", [f"{a}->{b}" for a, b in FULL_PAIRS], "Full matrix")):
         lines += ["", f"## {title}: why the pair failed although A ended well", "",
                   "Share of the runs in which B was tried, summed over the seeds"
                   + (" (pairs that never failed are left out)." if version == "full" else "."),
                   "", head, rule]
-        for a, b in pairs:
-            key = f"{a}->{b}"
+        for key in keys:
             cells = [labels_cell(results, version, m, key) for m in models]
             if version == "full" and all(c == "-" for c in cells):
                 continue
@@ -303,8 +374,24 @@ def main():
     p.add_argument("--starts", type=int, default=200, help="start states per A (or pair) and seed")
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--out", default="results/matrix")
+    p.add_argument("--resummarize", action="store_true",
+                   help="no new runs: rewrite <world>.md from <world>.json in --out, keeping "
+                        "only the full-matrix pairs of FULL_PAIRS")
     a = p.parse_args()
     tag = world_tag(a)
+    if a.resummarize:
+        path = Path(a.out) / f"{tag}.json"
+        data = json.loads(path.read_text())
+        keep = {f"{x}->{y}" for x, y in FULL_PAIRS}
+        for r in data["results"]:
+            for m in r["full"]:
+                r["full"][m] = {k: v for k, v in r["full"][m].items() if k in keep}
+        data["full_pairs"] = FULL_PAIRS
+        path.write_text(json.dumps(data, indent=1))
+        old = SimpleNamespace(starts=data["args"]["starts"])
+        (Path(a.out) / f"{tag}.md").write_text(summary(old, data["results"], tag) + "\n")
+        print(f"experiment 1, {tag}: summary rewritten from {path}")
+        return
 
     start = time.time()
     with ProcessPoolExecutor(max_workers=a.workers) as pool:
@@ -312,7 +399,8 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{tag}.json").write_text(json.dumps(
-        {"args": vars(a), "pairs": PAIRS, "full_skills": FULL_SKILLS, "results": results},
+        {"args": vars(a), "pairs": PAIRS, "full_skills": FULL_SKILLS, "full_pairs": FULL_PAIRS,
+         "results": results},
         indent=1))
     (out / f"{tag}.md").write_text(summary(a, results, tag) + "\n")
     print(f"experiment 1, {tag}: {a.seeds} seeds, models true + n = {a.ns}, "

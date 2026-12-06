@@ -15,8 +15,19 @@ from skills.library import CHAINS
 def test_prediction_is_the_first_step_times_the_cells():
     def c(b_ok, a_ok, b_done=0):
         return {"b_ok": b_ok, "a_ok": a_ok, "b_done": b_done}
-    mx = {"chain": {"true": {"x->y": c(8, 10), "y->z": c(3, 6, b_done=2)}}}
-    assert predict(0.5, ["x", "y", "z"], mx, "chain", "true") == [0.5, 0.4, 0.4 * 0.75]
+    mx = {"chain": {"true": {"fam:x->y": c(8, 10), "fam:y->z": c(3, 6, b_done=2)}},
+          "full": {"true": {"x->y": c(5, 10), "y->z": c(1, 2)}}}
+    assert predict(0.5, ["x", "y", "z"], mx, "chain", "true", "fam") == [0.5, 0.4, 0.4 * 0.75]
+    assert predict(0.5, ["x", "y", "z"], mx, "full", "true", "fam") == [0.5, 0.25, 0.125]
+
+
+def test_a_prediction_of_zero_stays_zero_past_empty_cells():
+    """A cell with no start inside the true I of A (never reached in the chain) is empty; once
+    the prediction is 0 it does not turn into NaN."""
+    def c(b_ok, a_ok):
+        return {"b_ok": b_ok, "a_ok": a_ok, "b_done": 0}
+    mx = {"chain": {"true": {"f:x->y": c(0, 10), "f:y->z": c(0, 0)}}}
+    assert predict(1.0, ["x", "y", "z"], mx, "chain", "true", "f") == [1.0, 0.0, 0.0]
 
 
 def test_true_rules_without_randomness_go_through_every_step():

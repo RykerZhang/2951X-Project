@@ -298,9 +298,20 @@ V1_CHAINS = {
                                   "walk_to_workbench", "make_iron_pickaxe"],
 }
 
-# Chains used in the experiments: the v1 controls, then the chains the planner builds from the
-# skills' declared subgoals (skills/planner.py). Fixed order; the controller just calls them in
-# sequence.
+# Chains used in the experiments: the v1 controls, then the chains the planner of model "moves"
+# builds from the skills' declared subgoals (skills/planner.py). Fixed order; the controller just
+# calls them in sequence.
+#
+# The proposal's validation condition: with the true rules and no randomness (fixed layout, no
+# knobs) a chain should succeed. The chains of the planner model "declared" (which assumes that
+# collecting leaves the agent where it was) mostly do not: they skip the walk back to the
+# workbench and break at a handoff every time. They are left out (decided 2026-12-05); the
+# planner can still build them (skills/planner.py). v1/iron_pickaxe also fails the validation
+# condition (walking to the workbench does not bring the agent next to the furnace on every map)
+# and is kept as the one example of such a chain: it runs in every experiment but is reported
+# apart, never in the main results (NOT_VALIDATED).
 from skills.planner import generated_chains  # noqa: E402  (needs SKILLS above)
 
-CHAINS = {**V1_CHAINS, **generated_chains(SKILLS)}
+CHAINS = {**V1_CHAINS, **generated_chains(SKILLS, models=("moves",))}
+NOT_VALIDATED = ("v1/iron_pickaxe",)
+MAIN_CHAINS = [name for name in CHAINS if name not in NOT_VALIDATED]

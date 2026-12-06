@@ -67,6 +67,8 @@ class TreeModel(TrueModel):
                     run in that leaf succeeded)
         p_done      is_done is True iff the T' tree's estimate of P(subgoal reached) >= p_done;
                     lower = stops earlier
+        min_leaf_I  min_leaf for the I' tree only (None = min_leaf). Experiment 4 uses it to
+                    make I' optimistic or pessimistic without touching T'
         min_leaf    minimum number of training examples per leaf (sklearn's min_samples_leaf).
                     1 = fully grown tree. Larger values give shorter rules and smoother
                     probabilities, but a tree cannot split at all with fewer than 2 * min_leaf
@@ -76,13 +78,16 @@ class TreeModel(TrueModel):
         env_kwargs  randomness of the training worlds, e.g. layout="generated"; pass the same
                     values as the Env of the experiment
 
+    The experiments use the defaults (min_leaf=1, p_start=p_done=0.5, source="play"), fixed
+    before the v2 runs and never tuned to a result.
+
     Same seed and knobs -> same trees. Training happens once, in __init__: build ONE model per
     seed and reuse it for every run of that seed. Per-skill accuracy and the printed rules:
     python -m learning.report
     """
 
     def __init__(self, seed=0, n=200, source="play", learn="both", p_start=0.5, p_done=0.5,
-                 min_leaf=1, drop_vacuous=True, max_steps=None, **env_kwargs):
+                 min_leaf=1, drop_vacuous=True, max_steps=None, min_leaf_I=None, **env_kwargs):
         # sklearn is imported here, not at the top, so the true / flawed models run without it
         from sklearn.tree import DecisionTreeClassifier
         if learn not in ("both", "I", "T"):
@@ -95,8 +100,9 @@ class TreeModel(TrueModel):
             for kind in ("I", "T"):
                 if d[kind]:
                     X, y = zip(*d[kind])
+                    leaf = min_leaf_I if kind == "I" and min_leaf_I is not None else min_leaf
                     self.trees[kind][name] = DecisionTreeClassifier(
-                        min_samples_leaf=min_leaf, random_state=seed).fit(X, y)
+                        min_samples_leaf=leaf, random_state=seed).fit(X, y)
         self._cache = {}
 
     def prob(self, kind, name, x) -> float:

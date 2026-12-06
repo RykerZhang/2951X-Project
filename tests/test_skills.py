@@ -3,7 +3,7 @@ import random
 import pytest
 
 from env.world import Env, MAP, MAPS, nearby, features, use_map, reachable, NEIGHBOURS
-from skills.library import SKILLS, CHAINS, V1_CHAINS
+from skills.library import SKILLS, CHAINS, V1_CHAINS, NOT_VALIDATED, MAIN_CHAINS
 from skills.planner import GOALS
 from learning.models import TrueModel
 from learning.data import random_state
@@ -13,15 +13,21 @@ from diagnostics.label import label
 
 @pytest.mark.parametrize("name", ["10x10", "20x20"])
 def test_validation_condition(name):
-    """Validation condition (v2): with the true I/T and no randomness, no chain fails for any
-    reason but a handoff (L1-L3 and L2 are 0), and every goal is reached by some chain."""
+    """The proposal's validation condition: with the true I/T and no randomness (fixed layout,
+    no knobs) every main chain succeeds, and every goal is reached. The one chain kept apart
+    (NOT_VALIDATED) fails, at a handoff, on the main map."""
     use_map(name)
     reached = set()
     for chain_name, chain in CHAINS.items():
         env = Env(seed=0)
         lab, _ = label(run_chain(env, chain, env.reset(), TrueModel()))
-        assert lab in ("ok", "L4"), (name, chain_name, lab)
-        if lab == "ok" and "#" in chain_name:
+        if chain_name in NOT_VALIDATED:
+            assert lab in ("ok", "L4"), (name, chain_name, lab)
+            if name == "20x20":
+                assert lab == "L4", chain_name
+            continue
+        assert lab == "ok", (name, chain_name, lab)
+        if "#" in chain_name:
             reached.add(chain_name.split("/")[1].split("#")[0])
     assert set(GOALS) <= reached
 

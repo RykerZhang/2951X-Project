@@ -2,8 +2,30 @@
 the environment code.
 
 label()          T1 rules: uses ground truth (in_I, in_D, ...), i.e. the simulator's view
-label_runtime()  T2 rules: may only use fields the agent can observe -- TODO once T2 is defined
+label_runtime()  T2 rules: only the fields the agent can observe (RUNTIME_FIELDS)
 """
+
+# What the agent sees of one skill run: which skill, what it observed when the skill started and
+# ended (features f(s), learning/data.py), whether its own I' let it start, whether its own T'
+# fired, and whether some action had no effect. Never in_I, in_D, T_true_*, outcome.
+RUNTIME_FIELDS = ("skill", "features", "end_features", "in_I_learned", "stopped_by_T_learned",
+                  "action_failed")
+
+# Symptom -> the labels (label()) it can come from, by the rules of label(). Any T' that fired
+# before the symptom may have fired wrongly (T' said done, the subgoal did not hold): label()
+# then charges that earlier skill (L3_early, or L4 if it had started outside its I), so every
+# symptom after the first skill keeps those two. The handbook question "can a break be
+# identified at runtime?" is how many of these a symptom keeps in practice
+# (experiments/runtime.py measures it).
+CANDIDATES = {
+    "ok":                     ("ok", "L3_early", "L4"),   # a wrong early stop made up for later
+    "refused_first":          ("L1", "L2"),               # no previous skill
+    "refused_pickaxe_broken": ("L4", "L1", "L2", "L3_late", "L3_early"),
+    "refused":                ("L1", "L2", "L3_late", "L4", "L3_early"),
+    "stalled_pickaxe_broken": ("L2", "L4", "L3_late", "other", "L3_early"),
+    "stalled":                ("L2", "L3_late", "L4", "other", "L3_early"),
+    "goal_missing":           ("L3_early", "L4"),
+}
 
 
 def label(records: list[dict]) -> tuple[str, dict]:
@@ -42,8 +64,39 @@ def label(records: list[dict]) -> tuple[str, dict]:
     return "ok", {}
 
 
-def label_runtime(records: list[dict]) -> tuple[str, dict]:
-    """TODO attribution lane (once T2 is defined): infer the label from fields the agent can see,
-    e.g. in_I_learned, outcome, the step at which the failure happened, features.
-    Must NOT read ground-truth fields such as in_I, in_D, T_true_at_stop."""
-    raise NotImplementedError
+def label_runtime(records: list[dict], goal: dict | None = None,
+                  uses_pickaxe=frozenset()) -> tuple[str, dict]:
+    """The break as the agent itself sees it, from RUNTIME_FIELDS only (records of a chain run
+    with until="runtime": it stops only where the agent would). Returns (symptom, info), info =
+    {"pos": skill index, "candidates": CANDIDATES[symptom]}.
+
+    goal          {item: count} the chain is for (the agent knows its task); checked in the
+                  last record's end features when every T' fired
+    uses_pickaxe  names of the skills that mine with a pickaxe (the agent knows its skills'
+                  tools, as it knows whether they move); a pickaxe is broken when the
+                  observed durability is 0
+
+    Symptoms, first one along the chain:
+        refused_first           I' refused the first skill
+        refused_pickaxe_broken  I' refused a mining skill while the pickaxe is broken
+        refused                 I' refused any other start
+        stalled_pickaxe_broken  T' never fired in a mining skill that ended with a broken pickaxe
+        stalled                 T' never fired (the skill ran out of steps)
+        goal_missing            every T' fired, but the goal is not in the inventory
+        ok                      every T' fired and the goal is in the inventory"""
+    for i, r in enumerate(records):
+        r = {k: r[k] for k in RUNTIME_FIELDS if k in r}      # nothing else may be read
+        broken = r["skill"] in uses_pickaxe
+        if not r["in_I_learned"]:
+            sym = "refused_first" if i == 0 else \
+                "refused_pickaxe_broken" if broken and r["features"]["durability"] == 0 else \
+                "refused"
+            return sym, {"pos": i, "candidates": CANDIDATES[sym]}
+        if not r["stopped_by_T_learned"]:
+            sym = "stalled_pickaxe_broken" if broken and r["end_features"]["durability"] == 0 \
+                else "stalled"
+            return sym, {"pos": i, "candidates": CANDIDATES[sym]}
+    end = records[-1]["end_features"]
+    if goal and any(end[item] < n for item, n in goal.items()):
+        return "goal_missing", {"pos": len(records) - 1, "candidates": CANDIDATES["goal_missing"]}
+    return "ok", {"candidates": CANDIDATES["ok"]}

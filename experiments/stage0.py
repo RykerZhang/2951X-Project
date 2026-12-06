@@ -53,6 +53,10 @@ def one_seed(job) -> dict:
         model = TreeModel(seed=seed, n=n, source=a.source, p_start=a.p_start,
                           p_done=a.p_done, **world)
         out[n] = {src: evaluate(model, heldout[src]) for src in SOURCES}
+        # what the I' tree of this n was trained on: real runs that succeeded / failed
+        out[n]["train"] = {name: {"ok": sum(y for _, y in d["I"]),
+                                  "fail": sum(1 - y for _, y in d["I"])}
+                           for name, d in model.data.items() if d["I"]}
     return out
 
 
@@ -81,6 +85,10 @@ def summary(a, results, tag) -> str:
              f"TreeModel(source={a.source}, p_start={a.p_start}, p_done={a.p_done}); "
              f"{len(results)} seeds; {a.heldout} held-out runs per skill and start-state "
              f"distribution. Cells: mean ± standard deviation over the seeds.", "",
+             "Hyperparameters fixed for every experiment before the v2 runs and never tuned to "
+             "a result: decision trees grown fully (min_samples_leaf = 1), start iff the I' "
+             "estimate >= 0.5, done iff the T' estimate >= 0.5, training starts drawn the "
+             "\"play\" way. T' examples count each distinct state once per run.", "",
              "## Check 2: the skill reaches its subgoal from states inside its true I", "",
              "Fraction of held-out starts inside the true I whose run reached the subgoal. "
              "1.00 means the true I is exact; less than 1.00 can only come from what f(s) "
@@ -90,6 +98,23 @@ def summary(a, results, tag) -> str:
         cells = [mean_sd([r[ns[0]][src].get(name, {}).get("skill", {}).get("success_in_I",
                                                                             float("nan"))
                           for r in results]) for src in SOURCES]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    lines += ["", "## Training data of I': successful / failed runs", "",
+              "The n of a model is the number of real training runs per skill; how many of them "
+              "succeeded depends on the skill (the start states come from every chain that "
+              "calls it, so a crafting skill is often started away from its station). A tree "
+              "that saw no successful run can only say \"never start\" (L1); one that saw no "
+              "failed run can only say \"always start\". Cells: mean successful / failed runs "
+              "over the seeds, then in how many seeds there was no success / no failure.", "",
+              "| skill | " + " | ".join(f"n={n}" for n in ns) + " |", "|---|" + "---|" * len(ns)]
+    for name in IN_CHAINS:
+        cells = []
+        for n in ns:
+            tr = [r[n]["train"].get(name, {"ok": 0, "fail": 0}) for r in results]
+            cells.append(f"{statistics.mean(t['ok'] for t in tr):.1f} / "
+                         f"{statistics.mean(t['fail'] for t in tr):.1f} "
+                         f"(no ok: {sum(t['ok'] == 0 for t in tr)}/{len(tr)}, "
+                         f"no fail: {sum(t['fail'] == 0 for t in tr)}/{len(tr)})")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines += ["", "## Check 1: the learned I' agrees with the true I", ""]
     for src in SOURCES:

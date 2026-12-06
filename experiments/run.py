@@ -49,6 +49,7 @@ def run_skill(env, skill, s, model):
            "in_D": in_D(env, skill, s)}
     if not rec["in_I_learned"]:
         rec["outcome"] = "stuck"
+        rec["end_features"], rec["action_failed"] = rec["features"], False
         return s, rec, None
 
     first_fail, s_at_true, stopped = None, None, False
@@ -65,6 +66,8 @@ def run_skill(env, skill, s, model):
         s_at_true = copy.deepcopy(s)
 
     rec["stopped_by_T_learned"] = stopped
+    rec["end_features"] = features(s)              # what the agent sees when the skill ends
+    rec["action_failed"] = first_fail is not None   # some action had no effect (agent sees it)
     rec["T_true_at_stop"] = skill.subgoal(s)
     rec["T_true_reached"] = s_at_true is not None
     if not stopped:
@@ -78,14 +81,19 @@ def run_skill(env, skill, s, model):
     return s, rec, (s_at_true if late else None)
 
 
-def run_chain(env, chain, s, model):
-    return extend_chain(env, chain, s, model, [], None)[0]
+def run_chain(env, chain, s, model, until="truth"):
+    return extend_chain(env, chain, s, model, [], None, until)[0]
 
 
-def extend_chain(env, chain, s, model, records, prev_true_state):
+def extend_chain(env, chain, s, model, records, prev_true_state, until="truth"):
     """Run `chain` after the skills already in `records` (whose last skill first reached its
     subgoal in prev_true_state, or None). Changes `records` in place.
-    Returns (records, end state, prev_true_state of the last skill run)."""
+    Returns (records, end state, prev_true_state of the last skill run).
+
+    until="truth": stop at the first skill whose outcome is not "ok" (the experiments; uses
+    the ground truth, e.g. a T' that stops before the subgoal holds ends the chain there).
+    until="runtime": stop only where the agent itself would: I' refused, or T' never fired.
+    The records up to the first non-"ok" outcome are the same in both, so label() is too."""
     for name in chain:
         skill = SKILLS[name]
         s, rec, s_true = run_skill(env, skill, s, model)
@@ -95,7 +103,8 @@ def extend_chain(env, chain, s, model, records, prev_true_state):
                 skill.initiation(features(prev_true_state))
         records.append(rec)
         prev_true_state = s_true
-        if rec["outcome"] != "ok":
+        if (rec["outcome"] != "ok") if until == "truth" else \
+                not rec.get("stopped_by_T_learned", False):
             break
     return records, s, prev_true_state
 

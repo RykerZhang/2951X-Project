@@ -9,7 +9,13 @@ from skills.planner import (GOALS, MODELS, CHAINS_PER_GOAL, all_plans, valid, st
 
 
 def generated():
-    return {k: v for k, v in CHAINS.items() if not k.startswith("v1/")}
+    """Every chain the planner builds, both models (the experiments use only "moves")."""
+    return generated_chains(SKILLS)
+
+
+def test_experiments_use_the_moves_chains_and_the_v1_controls():
+    moves = {k: v for k, v in generated().items() if k.startswith("moves/")}
+    assert {k: v for k, v in CHAINS.items() if not k.startswith("v1/")} == moves
 
 
 def model_goal(name):
@@ -63,8 +69,9 @@ def test_the_two_planner_models_differ_only_in_what_collecting_does_to_the_posit
 
 
 def test_chains_are_not_filtered_by_real_success():
-    """Chains of the "declared" planner break at a handoff even with the true rules (it
-    believes collecting leaves the agent next to the workbench), and they are kept anyway."""
+    """The planner never checks real success: chains of the "declared" model break at a
+    handoff even with the true rules (it believes collecting leaves the agent next to the
+    workbench). That is why the experiments leave this model out (skills/library.py)."""
     labels = {}
     for name, c in generated().items():
         env = Env(seed=0)

@@ -122,12 +122,12 @@ def all_plans(goal, skills, model="moves", max_len=MAX_LEN) -> list:
                    for i in range(len(plan)))]
 
 
-def generated_chains(skills) -> dict:
+def generated_chains(skills, models=MODELS) -> dict:
     """{"<model>/<goal>#<k>": plan}: CHAINS_PER_GOAL plans per goal and model, drawn once with a
-    fixed seed."""
-    rng = random.Random(SEED)
+    fixed seed (the draws of a model do not depend on which models come before it)."""
     out = {}
-    for model in MODELS:
+    for model in models:
+        rng = random.Random(f"{SEED}/{model}")
         for goal in GOALS:
             plans = all_plans(goal, skills, model)
             picked = plans if len(plans) <= CHAINS_PER_GOAL else \

@@ -275,3 +275,14 @@ def test_stuck_runs_give_each_T_example_once():
                    layout="generated")["make_iron_pickaxe"]
     assert data["I"] and sum(1 - y for _, y in data["I"])      # some runs failed (were stuck)
     assert len(data["T"]) <= 2 * TRIES * n                       # at most 2 distinct states a run
+
+
+def test_min_leaf_I_changes_only_the_I_tree():
+    """Experiment 4's optimism factor: a coarser I' tree, the same T' tree."""
+    from learning.models import TreeModel
+    a = TreeModel(seed=0, n=20, layout="generated")
+    b = TreeModel(seed=0, n=20, layout="generated", min_leaf_I=5)
+    for name in a.trees["T"]:
+        assert a.rules("T", name) == b.rules("T", name)
+    assert all(t.get_params()["min_samples_leaf"] == 5 for t in b.trees["I"].values())
+    assert all(t.get_params()["min_samples_leaf"] == 1 for t in b.trees["T"].values())
