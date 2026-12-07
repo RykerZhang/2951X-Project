@@ -239,6 +239,7 @@ python -m experiments.l4_conditions
 | `experiments/fixes.py` | Handbook 第 2 部分，四种修法（probe、renew、backtrack、bridge） |
 | `experiments/l4_conditions.py` | L4 在什么条件下占多数，只读已有数据，不新跑 |
 | `analysis/plots.py` | 早期的画图计划，已经不用了，现在每个实验脚本自己画图 |
+| `paper/figures.py` | 论文用的 5 张图，按双栏尺寸重画，输出到 `paper/figures/`（PDF 和 PNG）；只读已存的结果 |
 | `conftest.py` | 让 pytest 找到项目根目录，每个测试都从 10×10 地图开始 |
 | `requirements.txt` | 固定依赖版本（scikit-learn 1.2.2），同一个种子训练出的树完全一样 |
 

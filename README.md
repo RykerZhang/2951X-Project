@@ -239,6 +239,7 @@ Some scripts depend on others: `matrix` runs before `predict`, and `predict` bef
 | `experiments/fixes.py` | Handbook part 2, four fixes (probe, renew, backtrack, bridge) |
 | `experiments/l4_conditions.py` | when L4 dominates; reads existing data, runs nothing new |
 | `analysis/plots.py` | an early plotting plan, no longer used; each experiment script now makes its own figures |
+| `paper/figures.py` | the paper's five figures, redrawn at two-column size into `paper/figures/` (PDF and PNG); reads stored results only |
 | `conftest.py` | lets pytest find the project root; every test starts on the 10×10 map |
 | `requirements.txt` | pinned versions (scikit-learn 1.2.2), so the same seed trains exactly the same trees |
 
