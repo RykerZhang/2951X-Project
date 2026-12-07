@@ -162,6 +162,7 @@ The world is a simplified Crafter tech tree (Hafner 2021). The map has three reg
 
   Every world can finish the whole tech tree: resources are always enough and reachable.
 - All differences from Crafter are listed at the top of `env/world.py`: no facing direction, no monsters or diamonds, one shared pickaxe durability, and so on.
+- The full spec (in Chinese) is in [docs/spec.md](docs/spec.md): map generation, recipes, actions, the 16 features, every skill's I and T, all chains, and where each break type comes from in the measured results.
 
 ### 3.2 World conditions
 
