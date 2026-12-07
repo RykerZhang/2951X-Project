@@ -19,6 +19,9 @@ class TrueModel:
     def __init__(self, seed=0):
         pass
 
+    def add_example(self, kind, name, x, y):
+        """The true rules need no learning (see TreeModel.add_example)."""
+
     def can_start(self, skill, s) -> bool:
         return skill.initiation(features(s))
 
@@ -88,22 +91,34 @@ class TreeModel(TrueModel):
 
     def __init__(self, seed=0, n=200, source="play", learn="both", p_start=0.5, p_done=0.5,
                  min_leaf=1, drop_vacuous=True, max_steps=None, min_leaf_I=None, **env_kwargs):
-        # sklearn is imported here, not at the top, so the true / flawed models run without it
-        from sklearn.tree import DecisionTreeClassifier
+        # sklearn is imported in _fit, not at the top, so the true / flawed models run without it
         if learn not in ("both", "I", "T"):
             raise ValueError(f"unknown learn {learn!r}; use 'both', 'I' or 'T'")
         self.source, self.learn, self.p_start, self.p_done = source, learn, p_start, p_done
         self.data = collect(source, n, seed, drop_vacuous=drop_vacuous, max_steps=max_steps,
                             **env_kwargs)
         self.trees = {"I": {}, "T": {}}
+        self._leaf = {"I": min_leaf_I if min_leaf_I is not None else min_leaf, "T": min_leaf}
+        self._seed = seed
         for name, d in self.data.items():
             for kind in ("I", "T"):
                 if d[kind]:
-                    X, y = zip(*d[kind])
-                    leaf = min_leaf_I if kind == "I" and min_leaf_I is not None else min_leaf
-                    self.trees[kind][name] = DecisionTreeClassifier(
-                        min_samples_leaf=leaf, random_state=seed).fit(X, y)
+                    self._fit(kind, name)
         self._cache = {}
+
+    def _fit(self, kind, name):
+        from sklearn.tree import DecisionTreeClassifier
+        X, y = zip(*self.data[name][kind])
+        self.trees[kind][name] = DecisionTreeClassifier(
+            min_samples_leaf=self._leaf[kind], random_state=self._seed).fit(X, y)
+
+    def add_example(self, kind, name, x, y):
+        """Learn from one more example (x = vec(s), y = 0 / 1) of I' or T' of skill `name` and
+        refit that tree. Used by the handbook's fixes (experiments/fixes.py), which learn from
+        what happens at runtime; the experiments never call it."""
+        self.data.setdefault(name, {"I": [], "T": []})[kind].append((tuple(x), int(y)))
+        self._fit(kind, name)
+        self._cache = {k: v for k, v in self._cache.items() if k[:2] != (kind, name)}
 
     def prob(self, kind, name, x) -> float:
         """The tree's estimate for skill `name` at feature vector x:

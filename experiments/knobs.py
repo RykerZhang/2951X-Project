@@ -1,7 +1,7 @@
 """Experiment 4 of the proposal: what affects the links?
 
-    python -m experiments.knobs --base-fail 0.1                    # the full sweep
-    python -m experiments.knobs --base-fail 0.1 --seeds 2 --starts 5 --runs 5   # quick
+    python -m experiments.knobs --base-fail 0.2                    # the full sweep
+    python -m experiments.knobs --base-fail 0.2 --seeds 2 --starts 5 --runs 5   # quick
 
 "We change one factor at a time: the amount of training data, whether the learned initiation
 sets are optimistic or pessimistic, and the amount of randomness in the world. We measure how

@@ -40,13 +40,14 @@ def in_D(env, skill, s) -> bool:
     return skill.subgoal(s2)
 
 
-def run_skill(env, skill, s, model):
+def run_skill(env, skill, s, model, truth=True):
     """Run one skill; return (end state, log record, state when the subgoal was first reached
-    or None)."""
+    or None). truth=False skips in_D (a simulation on a copy of the world) for runs that are
+    never labeled."""
     rec = {"skill": skill.name, "features": features(s),
            "in_I": skill.initiation(features(s)),
            "in_I_learned": model.can_start(skill, s),
-           "in_D": in_D(env, skill, s)}
+           "in_D": in_D(env, skill, s) if truth else None}
     if not rec["in_I_learned"]:
         rec["outcome"] = "stuck"
         rec["end_features"], rec["action_failed"] = rec["features"], False
