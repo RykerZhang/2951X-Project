@@ -467,7 +467,7 @@ Stage 0 and Exp 1–3 on the v1 world (git tag `v1-world`). Kept for the record 
 - all tests pass.
 
 **Not done yet**:
-- Writing the paper (8 pages, double column).
+- Writing the paper (8 pages, double column). The outline (in Chinese) is in [docs/paper_outline.md](docs/paper_outline.md): what each section says, its pages, its figures and tables, and the key numbers.
 - Optional: Figure 1 (system overview), a handbook summary table, and figures redrawn at double-column size.
 - Optional: the runtime experiment on 40×40, and the optimism settings in world A.
 
