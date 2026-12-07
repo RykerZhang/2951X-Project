@@ -90,8 +90,8 @@ def check(results, models, predict_path, runs) -> str:
            if r[m][ch]["labels"] != p[m][ch]["labels"]]
     if bad:
         return f"MISMATCH with {predict_path} in {len(bad)} (seed, model, chain): {bad[:5]}"
-    return (f"The true labels equal Experiment 2's ({predict_path}) for every seed, model and "
-            f"chain: these are the same runs.")
+    return (f"We checked that every seed, model and chain has the same true labels as in "
+            f"{predict_path}, so these really are the same runs.")
 
 
 def pooled(results, m) -> tuple:
@@ -109,14 +109,16 @@ def pooled(results, m) -> tuple:
 def summary(results, models, tag, a_args, checked) -> str:
     n_runs = len(results) * len(MAIN_CHAINS) * a_args.runs
     lines = [f"# Handbook, part 1: can the agent tell its break at runtime? ({tag})", "",
-             f"{len(results)} seeds x {a_args.runs} runs x {len(MAIN_CHAINS)} main chains = "
-             f"{n_runs} runs per model: Experiment 2's runs, but the agent goes on where only the "
-             f"ground truth would stop it. {checked}", "",
-             "The agent sees, for every skill: its start and end features f(s) (inventory, "
-             "durability, region, stations nearby), whether its own I' let it start, whether "
-             "its own T' fired, and whether some action had no effect; it knows its goal and "
-             "which skills mine with a pickaxe. It never sees the true I, T, D or the labels. "
-             "Its symptoms (diagnostics/label.py, label_runtime), first one along the chain:", "",
+             f"These are Experiment 2's runs, {len(results)} seeds x {a_args.runs} runs x "
+             f"{len(MAIN_CHAINS)} main chains = {n_runs} runs per model. The one difference is "
+             f"that the agent keeps going in places where only the ground truth would have "
+             f"stopped it. {checked}", "",
+             "For every skill, the agent sees its start and end features f(s) (inventory, "
+             "durability, region, nearby stations), whether its own I' let it start, whether its "
+             "own T' fired, and whether some action had no effect. It also knows its goal and "
+             "which skills mine with a pickaxe. It never sees the true I, T, D or the labels.", "",
+             "From this it reports one symptom per run, the first one along the chain "
+             "(diagnostics/label.py, label_runtime):", "",
              "| symptom | what the agent sees | labels it can come from (by the rules) |",
              "|---|---|---|"]
     what = {"ok": "every T' fired, goal in the inventory",
@@ -128,21 +130,23 @@ def summary(results, models, tag, a_args, checked) -> str:
             "goal_missing": "every T' fired, goal not in the inventory"}
     for s in SYMPTOMS:
         lines.append(f"| {s} | {what[s]} | {', '.join(CANDIDATES[s])} |")
-    lines += ["", "True labels: L1 = I' refused a start that would have worked; L2 = good start, "
-              "the run failed (L2_detected: I' refused a start in I that would have failed); "
-              "L3_early / L3_late = T' fired too early / too late; L4 = the previous skill ended "
-              "well but its end state is outside the next skill's I (L4_detected: I' refused, "
-              "L4: I' let it start).", ""]
+    lines += ["", "The true labels: L1 means I' refused a start that would have worked. L2 means "
+              "the start was fine but the run failed; L2_detected means I' refused a start "
+              "inside I that would have failed. L3_early and L3_late mean T' fired too early or "
+              "too late. L4 means the previous skill ended well, but its end state is outside "
+              "the next skill's I; L4_detected means I' refused, plain L4 means I' let it "
+              "start.", ""]
 
     for m in models:
         conf, same = pooled(results, m)
         total = sum(conf.values())
         cols = [t for t in TRUE if any(conf[(t, s)] for s in SYMPTOMS)]
         lines += [f"## {m}", "",
-                  "Rows: symptom (% of all runs); cells: % of that symptom's runs with each true "
-                  "label; 'one label' = the largest cell (100 = the symptom identifies its "
-                  "label); 'same skill' = % of the symptom's failed runs in which the label is "
-                  "charged to the skill where the symptom showed.", "",
+                  "Each row is a symptom, with its share of all runs. The cells give how that "
+                  "symptom's runs split over the true labels, in %. \"one label\" is the largest "
+                  "cell; 100 means the symptom alone tells the label. \"same skill\" is the % of "
+                  "the symptom's failed runs in which the label is charged to the skill where the "
+                  "symptom showed up.", "",
                   "| symptom | % of runs | " + " | ".join(cols) + " | one label | same skill |",
                   "|---|---|" + "---|" * (len(cols) + 2)]
         for s in SYMPTOMS:
@@ -155,8 +159,8 @@ def summary(results, models, tag, a_args, checked) -> str:
                 f"{100 * conf[(t, s)] / row:.1f}" if conf[(t, s)] else "·" for t in cols) +
                 f" | {100 * max(conf[(t, s)] for t in TRUE) / row:.1f} | " +
                 (f"{100 * sk / failed:.1f}" if failed else "-") + " |")
-        lines += ["", "Read the other way: where does each true label show up? (% of that "
-                  "label's runs per symptom)", "",
+        lines += ["", "The same runs the other way round: for each true label, the % of its "
+                  "runs that showed each symptom.", "",
                   "| true label | % of runs | " + " | ".join(SYMPTOMS) + " |",
                   "|---|---|" + "---|" * len(SYMPTOMS)]
         for t in cols:
@@ -185,8 +189,10 @@ def main():
     if a.resummarize:
         data = json.loads((out / f"{tag}.json").read_text())
         a.runs = data["args"]["runs"]
+        checked = check(data["results"], data["models"], Path(a.predict) / f"{tag}.json",
+                        a.runs)                     # the check runs again, on the stored runs
         (out / f"{tag}.md").write_text(summary(data["results"], data["models"], tag, a,
-                                               data["checked"]) + "\n")
+                                               checked) + "\n")
         print(f"runtime, {tag}: summary rewritten from {out / tag}.json")
         return
     models = ["true"] + [f"n={n}" for n in a.ns]

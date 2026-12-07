@@ -1,12 +1,18 @@
 # Experiment 2, matrix vs full chains: generated+map40x40
 
-10 seeds, 200 runs of every chain per seed and model, 19 chains. real = fraction of runs whose skills up to this one all ended well; chain / full = real success of the first skill times the cells of that matrix version. Cells: mean ± standard deviation over the seeds. Summaries cover the 18 main chains; v1/iron_pickaxe (fails the validation condition) is only in the per-chain tables.
+Here we run whole chains and compare their real success with what the matrix of Experiment 1 predicts. We used 10 seeds and 200 runs of every chain per seed and model, 19 chains in all. Cells are the mean ± standard deviation over the seeds.
 
-Reading the two versions: the full matrix is the proposal's (A from random states inside its I). The chain version starts A in exactly the states a chain of the same family meets, so where nothing is random it reproduces the real chain almost by construction; it is a control. The gap between the two shows how much of the full matrix's error comes from the start states; what the chain version still misses comes from longer dependencies (or, for learned models, from the true termination used to reach its start states). The full matrix underestimates mostly because of this: a random start inside I_A often lacks what B also needs and a chain would have made or reached earlier (a tool, an item, the workbench nearby), so B cannot start (L4@B in the matrix) although in the chain it would.
+In the step tables, real is the share of runs in which every skill up to this one ended well. chain and full are predictions: the real success of the first skill multiplied by the matrix cells of that version.
+
+The summaries cover the 18 main chains. v1/iron_pickaxe fails the validation condition, so it appears only in the per-chain tables.
+
+The full matrix is the one from the proposal: A starts from random states inside its I. The chain version starts A in exactly the states that a chain of the same family reaches. Where nothing is random, it reproduces the real chain almost by construction, so we use it as a control. The gap between the two versions shows how much of the full matrix's error comes from the start states. What the chain version still misses comes from dependencies longer than one handoff, or, for learned models, from using the true termination to reach the start states.
+
+The full matrix mostly predicts too low. A random start inside I_A often lacks something B also needs, such as a tool, an item or a nearby workbench, which a chain would have made or reached earlier. In the matrix B then cannot start (L4@B), while in the chain it would.
 
 ## How well does the matrix predict whole chains?
 
-Error = predicted - real success of the whole chain, per chain (mean over the seeds), then summarised over all chains.
+Error is predicted minus real success of the whole chain. It is computed per chain as a mean over the seeds, then summarised over all chains.
 
 | model | version | mean abs. error | mean error | chains within ±0.10 |
 |---|---|---|---|---|

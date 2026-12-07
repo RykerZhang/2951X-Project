@@ -1,10 +1,14 @@
 # Experiment 4: what affects the links?
 
-10 seeds; per setting and seed 50 start states per matrix cell and 50 runs of every chain per model; 20x20 map. One factor at a time from the base (world B: generated layouts, collect_fail 0.2, durability 10, default trees). Chain numbers: mean over the 18 main chains, then mean ± sd over the seeds, in %. Matrix: mean P(B ok | A ok) over the pairs that are next to each other in the main chains, chain version and full matrix.
+Each setting changes one factor of the base and leaves the rest alone. The base is world B: generated layouts, collect_fail 0.2, durability 10, and the default trees. Per setting and seed there are 50 start states per matrix cell and 50 runs of every chain per model, over 10 seeds on the 20x20 map.
 
-Labels: L1 = I' refused a start that would have worked; L2 = good start, the run itself failed; L3 = T' stopped too early / too late; L4 = the previous skill ended well but its end state is outside the next skill's true I (detected: I' refused to start; undetected: I' let it start, the proposal's optimistic L1; worn-out: only a worn-out pickaxe kept the next skill from starting, a subset of the L4 runs).
+Chain numbers are averaged over the 18 main chains first, then given as mean ± sd over the seeds, in %. The two matrix columns give the mean P(B ok | A ok) over the pairs that sit next to each other in the main chains, once for the chain version and once for the full matrix.
 
-## Training data (read off the base setting: the models n = 5, 20, 50, 200)
+The labels: L1 means I' refused a start that would have worked. L2 means the start was fine but the run itself failed. L3_early and L3_late mean T' stopped too early or too late. L4 means the previous skill ended well, but its end state is outside the next skill's true I. It is split into detected (I' refused to start) and undetected (I' let it start, which is the proposal's optimistic L1). L4_worn_out counts the L4 runs in which only a worn-out pickaxe kept the next skill from starting; these runs are also part of the other two L4 columns.
+
+## Training data
+
+Every setting runs the true rules and the learned models n = 5, 20, 50, 200, so this factor is read off the base setting.
 
 | setting | model | chains ok | L1 | L2 | L3_early | L3_late | L4_detected | L4_undetected | L4_worn_out | other | matrix (chain) | matrix (full) | weakest full cells |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -15,6 +19,8 @@ Labels: L1 = I' refused a start that would have worked; L2 = good start, the run
 | base | n=200 | 90.7 ± 1.3 | 1.1 ± 0.9 | 5.8 ± 1.2 | 0.0 ± 0.0 | 0.0 ± 0.0 | 2.4 ± 0.6 | 0.0 ± 0.1 | 2.4 ± 0.7 | 0.0 ± 0.0 | 0.970 ± 0.006 | 0.896 ± 0.005 | mine_coal->mine_iron 0.31, mine_coal->mine_stone 0.37, place_furnace->make_iron_sword 0.51 |
 
 ## Factor: optimism
+
+How readily I' starts a skill. The agent starts when the I' estimate is at least p_start: 0.2 is optimistic, 0.8 pessimistic. The main trees are grown fully, so their leaves are pure and the threshold would change nothing. For this factor the I' tree is grown with min_samples_leaf = 5, so leaves average several states and the threshold matters. All three settings use that tree; T' stays as in the main results.
 
 | setting | model | chains ok | L1 | L2 | L3_early | L3_late | L4_detected | L4_undetected | L4_worn_out | other | matrix (chain) | matrix (full) | weakest full cells |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -36,6 +42,8 @@ Labels: L1 = I' refused a start that would have worked; L2 = good start, the run
 
 ## Factor: layout
 
+One fixed map for every world (no randomness in positions) against the base, where every world has its own layout.
+
 | setting | model | chains ok | L1 | L2 | L3_early | L3_late | L4_detected | L4_undetected | L4_worn_out | other | matrix (chain) | matrix (full) | weakest full cells |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | base | true | 91.8 ± 1.2 | 0.0 ± 0.0 | 5.8 ± 1.2 | 0.0 ± 0.0 | 0.0 ± 0.0 | 2.4 ± 0.7 | 0.0 ± 0.0 | 2.4 ± 0.7 | 0.0 ± 0.0 | 0.975 ± 0.006 | 0.916 ± 0.003 | mine_coal->mine_iron 0.31, place_furnace->make_iron_sword 0.51, place_furnace->make_iron_pickaxe 0.51 |
@@ -50,6 +58,8 @@ Labels: L1 = I' refused a start that would have worked; L2 = good start, the run
 | layout=fixed | n=200 | 90.6 ± 2.1 | 0.5 ± 0.8 | 6.5 ± 2.1 | 0.0 ± 0.0 | 0.0 ± 0.0 | 2.4 ± 0.4 | 0.0 ± 0.0 | 2.4 ± 0.4 | 0.0 ± 0.0 | 0.973 ± 0.004 | 0.900 ± 0.009 | mine_coal->mine_iron 0.31, mine_coal->mine_stone 0.44, place_furnace->make_iron_pickaxe 0.49 |
 
 ## Factor: collect_fail
+
+The probability that a collect action fails, with durability 10.
 
 | setting | model | chains ok | L1 | L2 | L3_early | L3_late | L4_detected | L4_undetected | L4_worn_out | other | matrix (chain) | matrix (full) | weakest full cells |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -80,6 +90,8 @@ Labels: L1 = I' refused a start that would have worked; L2 = good start, the run
 | collect_fail=0.3 | n=200 | 74.7 ± 1.9 | 2.5 ± 1.9 | 18.2 ± 2.1 | 0.0 ± 0.0 | 0.0 ± 0.0 | 4.6 ± 0.5 | 0.0 ± 0.1 | 4.6 ± 0.5 | 0.0 ± 0.0 | 0.940 ± 0.009 | 0.863 ± 0.007 | mine_coal->mine_stone 0.17, mine_coal->mine_iron 0.38, mine_stone->mine_coal 0.43 |
 
 ## Factor: durability
+
+The pickaxe durability, with the base's collect failures. 8 is exactly what one pickaxe needs in the most demanding chains (6 stone + 2 coal). The no_wear control gives the pickaxe a durability it never runs out of, which separates wear from collect failures.
 
 | setting | model | chains ok | L1 | L2 | L3_early | L3_late | L4_detected | L4_undetected | L4_worn_out | other | matrix (chain) | matrix (full) | weakest full cells |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|

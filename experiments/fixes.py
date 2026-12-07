@@ -316,20 +316,32 @@ def summary(data, a) -> str:
     models = ["true"] + [f"n={n}" for n in a.ns]
     sets = chain_sets()
     lines = ["# Handbook, part 2: do the fixes work?", "",
-             f"{a.seeds} seeds x {a.runs} runs of every chain, per world, chain set, model and "
-             f"configuration; {a.map} map. Every configuration runs in the same worlds from the "
-             f"same freshly trained model of the seed (experiments/fixes.py: the fixes, their "
-             f"triggers and EPS = {EPS}, MAX_EXTRA = {MAX_EXTRA} were fixed before running). "
-             f"'none' = no fix: the baseline, as in Experiment 2. Success = the goal is in the "
-             f"inventory at the end. Chain sets: main ({len(sets['main'])} chains) and "
-             f"declared ({len(sets['declared'])} chains: the planner model that believes "
-             f"collecting leaves the agent where it was; not in the main results because it "
-             f"breaks even with the true rules).", "",
-             "Labels (of the baseline run): L1 = I' refused a start that would have worked; "
-             "L2 = good start, the run failed (_detected: I' refused a start that would have "
-             "failed); L3_early = T' fired before the subgoal held; L4 = the previous skill "
-             "ended well but its end state is outside the next skill's I (_detected: I' "
-             "refused).", ""]
+             f"Each fix is triggered by a symptom the agent can see at runtime, never by the "
+             f"true label. probe answers a refused start (L1): start anyway, once, and learn "
+             f"from what happens. renew answers pickaxe wear (L2 and the worn-out L4): craft a "
+             f"new pickaxe before a mining skill that cannot start or would fail with probability above "
+             f"EPS = {EPS}, or after a stall with a broken pickaxe. backtrack answers a stall "
+             f"(L3_early): go back to an earlier collecting skill, collect up to MAX_EXTRA = "
+             f"{MAX_EXTRA} more items, and replay the chain from there. bridge answers a refused "
+             f"start (L4 from a wrong plan; with probe on, only once probe has failed): try the "
+             f"walking skills in a fixed order until I' accepts the skill. The fixes, their triggers and both constants were fixed "
+             f"before running (see the docstring of experiments/fixes.py).", "",
+             f"We used {a.seeds} seeds x {a.runs} runs of every chain, for each world, chain "
+             f"set, model and configuration, on the {a.map} map. World A has generated layouts and no randomness knobs; world B "
+             f"adds collect failures with probability 0.2. Every configuration runs in "
+             f"the same worlds and starts from the same freshly trained model of the seed. "
+             f"\"none\" means no fix; it is the baseline, as in Experiment 2. \"all\" means "
+             f"all four fixes together. A run succeeds if the goal is in the inventory at the "
+             f"end.", "",
+             f"There are two chain sets. main has the {len(sets['main'])} main chains. declared "
+             f"has {len(sets['declared'])} chains from a planner model that believes collecting "
+             f"leaves the agent where it was. Those chains break even with the true rules, so "
+             f"they are not in the main results.", "",
+             "The labels are those of the baseline run. L1 means I' refused a start that would "
+             "have worked. L2 means the start was fine but the run failed; _detected means I' "
+             "refused a start that would have failed. L3_early means T' fired before the "
+             "subgoal held. L4 means the previous skill ended well, but its end state is "
+             "outside the next skill's I; _detected means I' refused.", ""]
     for wname in WORLDS:
         for set_name in ("main", "declared"):
             js = [j for j in jobs if j["world"] == wname and j["set"] == set_name]
@@ -346,10 +358,10 @@ def summary(data, a) -> str:
                     cells.append(mean_sd(per))
                 lines.append(f"| {m} | " + " | ".join(cells) + " |")
             lines += ["", "### Which breaks each fix repairs", "",
-                      "Rows: the label of the baseline run (and its % of all runs); cells: % of "
-                      "those runs that end with the goal under each configuration (summed over "
-                      "the seeds). The 'ok' row is harm: a fix that breaks a run that worked "
-                      "without it shows as less than 100.", ""]
+                      "Each row is a label of the baseline run, with its share of all runs. "
+                      "Each cell is the % of those runs that reach the goal under that "
+                      "configuration, summed over the seeds. The ok row shows harm: if a fix "
+                      "breaks runs that worked without it, the value drops below 100.", ""]
             for m in models:
                 runs = Counter()
                 oks = {c: Counter() for c in CONFIGS}
@@ -366,9 +378,9 @@ def summary(data, a) -> str:
                         f"{100 * oks[c][lab] / runs[lab]:.1f}" for c in CONFIGS) + " |")
                 lines.append("")
             lines += ["### Learning over the runs and fix usage", "",
-                      "Success in the first and the second half of the runs of a seed (the "
-                      "fixed runs keep learning, the baseline does not), and how often each fix "
-                      "acted, per run.", "",
+                      "Success in the first and the second half of a seed's runs, and how often "
+                      "each fix acted per run. The runs with fixes keep learning from one run to "
+                      "the next; the baseline does not.", "",
                       "| model | config | first half | second half | probe | renew | backtrack "
                       "| (not learned: replay not clean) | bridge |",
                       "|---|---|---|---|---|---|---|---|---|"]

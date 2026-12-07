@@ -111,15 +111,17 @@ def summary(fixes, models, rows, heavy, where) -> str:
     jobs = fixes["jobs"]
     a = fixes["args"]
     lines = ["# When does L4 dominate?", "",
-             "L4 = the previous skill ended well, but its end state is outside the next skill's "
-             "true I (a handoff break). In the main results L4 is rare (H1 not supported); "
-             "here are the conditions under which it is not. Reported apart from the main "
-             "results; nothing was run for this report (see the docstring).", "",
+             "L4 is a handoff break: the previous skill ended well, but its end state is "
+             "outside the next skill's true I. In the main results L4 is rare, so H1 is not "
+             "supported. This report looks at two conditions under which L4 does become "
+             "common. It is kept apart from the main results, and nothing new was run for it "
+             "(see the docstring of experiments/l4_conditions.py).", "",
              "## 1. A wrong model of the skills' effects: the declared chains", "",
-             f"Baseline runs of experiments/fixes.py (no fix; {a['seeds']} seeds x "
-             f"{a['runs']} runs of every chain), main chains ({len(MAIN_CHAINS)}) vs declared "
-             f"chains ({len(chain_sets()['declared'])}), same worlds and models. % of runs per "
-             f"label, mean ± sd over the seeds (L4 and L2 include their _detected runs).", ""]
+             f"These are the baseline runs of experiments/fixes.py, with no fix: {a['seeds']} "
+             f"seeds x {a['runs']} runs of every chain. We compare the {len(MAIN_CHAINS)} main "
+             f"chains with the {len(chain_sets()['declared'])} declared chains in the same "
+             f"worlds and with the same models. Cells are % of runs per label, mean ± sd over "
+             f"the seeds. L4 and L2 include their _detected runs.", ""]
     for world in ("A", "B"):
         lines += [f"### World {world}", "",
                   "| chains | model | " + " | ".join(KINDS) + " |",
@@ -132,38 +134,41 @@ def summary(fixes, models, rows, heavy, where) -> str:
         lines.append("")
     hand = Counter(w for _, lab, w in where if lab == "L4")
     lines += ["### Where the declared chains break (true rules, no randomness)", "",
-              f"{sum(lab == 'L4' for _, lab, _ in where)} of {len(where)} declared chains break "
-              f"with L4, {sum(lab == 'ok' for _, lab, _ in where)} succeed. The handoffs:", "",
+              f"{sum(lab == 'L4' for _, lab, _ in where)} of the {len(where)} declared chains "
+              f"break with L4, and {sum(lab == 'ok' for _, lab, _ in where)} succeed. The "
+              f"handoffs where they break:", "",
               "| previous -> skill | chains | why |", "|---|---|---|"]
     def why(prev):
         if prev.startswith(("mine_", "get_")):
-            return ("the workbench is not nearby: the planner believes collecting leaves the "
-                    "agent where it was, but it walked to the resources")
+            return ("the workbench is not nearby. The planner believes collecting leaves the "
+                    "agent where it was, but the agent walked to the resources")
         if prev == "place_furnace":
-            return ("the agent is still where it collected (the mine) and placed the furnace "
-                    "there; the workbench is not nearby")
+            return ("the agent is still at the mine, where it collected, and placed the "
+                    "furnace there. The workbench is not nearby")
         return ""
     for w, n in hand.most_common():
         lines.append(f"| {w} | {n} | {why(w.split(' -> ')[0])} |")
     lines += ["", "## 2. A resource the skills share and use up at random: pickaxe wear", "",
-              "Experiment 4, true rules, mean over the main chains (collect_fail 0.2). Wear "
-              "makes L4 grow (the pickaxe runs out between two skills), but L2 (it runs out "
-              "during a skill) grows faster: wear alone never makes L4 the most common break "
-              "on average.", "",
+              "These are Experiment 4's true-rule runs with collect_fail 0.2, averaged over the "
+              "main chains. More wear makes L4 grow, because the pickaxe runs out between two "
+              "skills. But L2, where it runs out during a skill, grows faster. On average, wear "
+              "alone never makes L4 the most common break.", "",
               "| durability | collect_fail | L2 % | L4 % |", "|---|---|---|---|"]
     for D, p, l2, l4 in rows:
         lines.append(f"| {'no wear' if D >= 1000 else D} | {p} | {l2:.1f} | {l4:.1f} |")
-    lines += ["", "But single chains can break mostly or always at a handoff. Main chains whose "
-              "worn-out L4 is at least 50% by the exact model (experiments/l2_model.py; "
-              "collect_fail 0.2):", "",
+    lines += ["", "Single chains are a different story: some break mostly or always at a "
+              "handoff. The table lists the main chains whose worn-out L4 is at least 50% "
+              "according to the exact model of experiments/l2_model.py, with collect_fail "
+              "0.2.", "",
               "| durability | chain | P(worn-out L4) % |", "|---|---|---|"]
     for D, ch, v in heavy:
         lines.append(f"| {D} | {ch} | {v:.1f} |")
     if not heavy:
         lines.append("| - | none | - |")
-    lines += ["", "These are the chains that mine stone and coal (6 + 2) back to back on one "
-              "pickaxe: with a durability below 8 the second of the two can never start once "
-              "the first succeeded (and with 8 only if no swing failed).", ""]
+    lines += ["", "These are the chains that mine stone and coal (6 + 2) back to back with one "
+              "pickaxe. With a durability below 8, once the first of the two succeeds the "
+              "second can never start. With exactly 8 it can start only if no swing failed.",
+              ""]
     return "\n".join(lines)
 
 

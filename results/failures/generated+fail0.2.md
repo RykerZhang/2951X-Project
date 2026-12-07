@@ -1,14 +1,16 @@
 # Experiment 3, failure distribution: generated+fail0.2
 
-30 seeds, 200 runs of every chain per seed and model (the runs of experiments.predict), 18 main chains in 9 groups (goal of the chain; v1 = the five hand-written chains). Every failed run has one label, the first failure along the chain. A group's value is the mean over its chains; cells: mean ± standard deviation over the seeds, in %.
+This report counts how the chains of Experiment 2 broke; no new runs were made. We used 30 seeds and 200 runs of every chain per seed and model. The 18 main chains fall into 9 groups: one per goal for the planner's chains, and one group, v1, for the hand-written chains. Each failed run gets one label: the first failure along the chain. A group's value is the mean over its chains. Cells are the mean ± standard deviation over the seeds, in %.
 
-L1 = I' refused a start that would have worked; L2 = good start, the run itself failed; L3_early / L3_late = T' stopped too early / too late; L4 = the previous skill ended well but its end state is outside the next skill's I; detected = I' refused to start, so the agent knew it could not go on.
+The labels: L1 means I' refused a start that would have worked. L2 means the start was fine but the run itself failed. L3_early and L3_late mean T' stopped too early or too late. L4 means the previous skill ended well, but its end state is outside the next skill's I. Detected means I' refused to start, so the agent knew it could not go on.
 
-World B: every world has its own layout (randomness of positions) and the randomness knobs are on (collect failures and/or a shorter pickaxe durability; not in Crafter). Every L2 here comes from the knobs, and so does every L4 marked "worn-out pickaxe". A failed collect only costs a retry, but every mining action, failed or not, costs pickaxe durability; with the true rules a run breaks when the pickaxe wears out: during a mining skill that is L2 (the skill started inside its I and did not finish), between two skills it is L4 (the next skill cannot start). So L2 and the worn-out L4 have one cause here, told apart only by when it strikes.
+World B: each world has its own layout, and the randomness knobs are on (collect failures and/or a shorter pickaxe durability; Crafter has neither). Every L2 here comes from the knobs, and so does every L4 marked "worn-out pickaxe".
+
+A failed collect only costs a retry, but every mining action, failed or not, uses up pickaxe durability. With the true rules, a run breaks when the pickaxe wears out. If that happens during a mining skill, it is L2: the skill started inside its I and did not finish. If it happens between two skills, it is L4: the next skill cannot start. So here L2 and the worn-out L4 have the same cause and differ only in when it hits.
 
 ## Validation condition (proposal)
 
-True rules, no randomness at all (fixed layout, no knobs): every main chain should succeed. Chains that do not are reported apart, never in the main results. Which chains those are is fixed on the main map (20x20), so that every map runs the same chains; on another map such a chain may pass.
+With the true rules and no randomness at all (fixed layout, no knobs), every main chain should succeed. Chains that do not are reported separately and never enter the main results. Which chains those are is decided on the main map (20x20), so that every map runs the same chains. On another map such a chain may pass.
 
 | chain | label | main |
 |---|---|---|
@@ -34,7 +36,7 @@ True rules, no randomness at all (fixed layout, no knobs): every main chain shou
 
 ## H1: share of failed runs per label, by chain family
 
-The chain families weigh the same, whatever their number of chains. Only the first failure of a run is labeled, so a chain that breaks early hides any learning error after that point.
+Each chain family counts the same, however many chains it has. Only the first failure of a run is labeled, so a chain that breaks early hides any learning error that comes after it.
 
 | family (chains) | model | failed runs | L1 | L2 | L4 | detected |
 |---|---|---|---|---|---|---|
@@ -47,11 +49,13 @@ The chain families weigh the same, whatever their number of chains. Only the fir
 | v1 (4) | n=20 | 5.6 ± 11.1 | 9.5 ± 29.1 | 90.5 ± 29.1 | 0.0 ± 0.0 | 0.2 ± 0.7 |
 | v1 (4) | n=200 | 2.3 ± 0.9 | 0.0 ± 0.0 | 100.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 
-failed runs = % of all runs; the label columns and detected = % of the failed runs (chains and seeds with no failed run left out). The large sd of small n is no noise: the seeds split into trees that learned a rule wrong and trees that did not (see "in how many seeds" below).
+"failed runs" is a % of all runs. The label columns and "detected" are % of the failed runs; chains and seeds with no failed run are left out.
+
+The large sd at small n is not noise. The seeds split into trees that learned a rule wrong and trees that did not (see "in how many seeds" below).
 
 ## H1: distinct break points
 
-A break point is one handoff (previous skill -> skill) with one label that broke at least 1% of the runs of some chain. Each counts once, however many chains contain it, so orderings of the same skills do not multiply it. Break points with different previous skills can still share one cause (e.g. a skill called away from the workbench after different collecting skills).
+A break point is one handoff (previous skill -> skill) with one label that broke at least 1% of the runs of some chain. Each one counts once, however many chains contain it, so different orderings of the same skills do not inflate the count. Break points with different previous skills can still share a cause, for example a skill that is called away from the workbench after several different collecting skills.
 
 | model | break points | L1 | L2 | L4 |
 |---|---|---|---|---|
@@ -125,7 +129,9 @@ A break point is one handoff (previous skill -> skill) with one label that broke
 
 ## H2: % of runs broken by each label (compare true with the n's)
 
-L4 is split into detected (I' refused to start: the agent knew) and undetected (I' let the next skill start outside its true I); L4_worn_out = the L4 runs in which only a worn-out pickaxe kept the next skill from starting (bad luck with the knobs). L1_proposal = L1 + undetected L4: the proposal's L1 also covers an I' that is too optimistic (starts the next skill outside its true I); the labels charge that to the handoff (L4). Both readings can be taken from this table.
+L4 is split in two. Detected means I' refused to start, so the agent knew. Undetected means I' let the next skill start outside its true I. L4_worn_out counts the L4 runs in which only a worn-out pickaxe kept the next skill from starting, which is bad luck with the knobs.
+
+L1_proposal = L1 + undetected L4. In the proposal, L1 also covers an I' that is too optimistic and starts the next skill outside its true I. Our labels charge that case to the handoff (L4). Both readings can be taken from this table.
 
 | family / goal | model | ok | L1 | L2 | L4 | L4_detected | L4_undetected | L4_worn_out | L1_proposal |
 |---|---|---|---|---|---|---|---|---|---|
@@ -172,7 +178,9 @@ L4 is split into detected (I' refused to start: the agent knew) and undetected (
 
 ## H2: in how many seeds did the learned rules make a learning error?
 
-One tree pair is learned per seed. Without randomness a tree is right or wrong for every run alike, so the bars of the n's are mostly the share of seeds whose tree learned a wrong rule. Cell: seeds in which at least one run of the group's chains broke with L1 or L3 / all seeds. Errors hidden behind an earlier break (first failure wins) are not counted.
+One pair of trees is learned per seed. Without randomness, a tree is right or wrong the same way in every run, so for the learned models the bars mostly show the share of seeds whose tree learned a wrong rule.
+
+Each cell is the number of seeds in which at least one run of the group's chains broke with L1 or L3, out of all seeds. Errors hidden behind an earlier break are not counted, since only the first failure is labeled.
 
 | family / goal | true | n=5 | n=20 | n=200 |
 |---|---|---|---|---|
@@ -189,7 +197,7 @@ One tree pair is learned per seed. Without randomness a tree is right or wrong f
 
 ## Where the chains break: handoffs
 
-Failed runs of the 18 main chains, summed over chains and seeds, by the skill the label is charged to and the skill before it. % of all failed runs of that model; handoffs with at least 1% for some model. chains = in how many chains the handoff occurs.
+Failed runs of the 18 main chains, summed over chains and seeds and sorted by the skill the label is charged to and the skill before it. Each cell is a % of all failed runs of that model. Only handoffs with at least 1% for some model are shown. "chains" is the number of chains in which the handoff occurs.
 
 | previous -> skill | label | chains | true | n=5 | n=20 | n=200 |
 |---|---|---|---|---|---|---|
@@ -213,7 +221,7 @@ Failed runs of the 18 main chains, summed over chains and seeds, by the skill th
 
 ## Chains that fail the validation condition (reported apart)
 
-They break even with the true rules and no randomness, so they are not in any result above. % of runs per label, mean ± sd over the seeds.
+These chains break even with the true rules and no randomness, so they are left out of every result above. Cells are % of runs per label, mean ± sd over the seeds.
 
 | chain | model | ok | L1 | L2 | L4 | L4_detected | L4_undetected | L4_worn_out | L1_proposal |
 |---|---|---|---|---|---|---|---|---|---|

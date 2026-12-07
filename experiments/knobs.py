@@ -127,31 +127,54 @@ def chain_stats(res, m) -> dict:
     return out
 
 
+INTRO = {
+    "optimism": "How readily I' starts a skill. The agent starts when the I' estimate is at "
+                "least p_start: 0.2 is optimistic, 0.8 pessimistic. The main trees are grown "
+                "fully, so their leaves are pure and the threshold would change nothing. For "
+                "this factor the I' tree is grown with min_samples_leaf = 5, so leaves average "
+                "several states and the threshold matters. All three settings use that tree; "
+                "T' stays as in the main results.",
+    "layout": "One fixed map for every world (no randomness in positions) against the base, "
+              "where every world has its own layout.",
+    "collect_fail": "The probability that a collect action fails, with durability 10.",
+    "durability": "The pickaxe durability, with the base's collect failures. 8 is exactly what "
+                  "one pickaxe needs in the most demanding chains (6 stone + 2 coal). The "
+                  "no_wear control gives the pickaxe a durability it never runs out of, which "
+                  "separates wear from collect failures.",
+}
+
+
 def summary(results, sets, a) -> str:
     models = ["true"] + [f"n={n}" for n in a.ns]
     lines = ["# Experiment 4: what affects the links?", "",
-             f"{a.seeds} seeds; per setting and seed {a.starts} start states per matrix cell and "
-             f"{a.runs} runs of every chain per model; {a.map} map. One factor at a time from "
-             f"the base (world B: generated layouts, collect_fail {a.base_fail}, durability 10, "
-             f"default trees). Chain numbers: mean over the {len(MAIN_CHAINS)} main chains, "
-             f"then mean ± sd over the seeds, in %. Matrix: mean P(B ok | A ok) over the pairs "
-             f"that are next to each other in the main chains, chain version and full matrix.",
-             "", "Labels: L1 = I' refused a start that would have worked; L2 = good start, the "
-             "run itself failed; L3 = T' stopped too early / too late; L4 = the previous skill "
-             "ended well but its end state is outside the next skill's true I (detected: I' "
-             "refused to start; undetected: I' let it start, the proposal's optimistic L1; "
-             "worn-out: only a worn-out pickaxe kept the next skill from starting, a subset of "
-             "the L4 runs).", ""]
+             f"Each setting changes one factor of the base and leaves the rest alone. The base "
+             f"is world B: generated layouts, collect_fail {a.base_fail}, durability 10, and the "
+             f"default trees. Per setting and seed there are {a.starts} start states per matrix "
+             f"cell and {a.runs} runs of every chain per model, over {a.seeds} seeds on the "
+             f"{a.map} map.", "",
+             f"Chain numbers are averaged over the {len(MAIN_CHAINS)} main chains first, then "
+             f"given as mean ± sd over the seeds, in %. The two matrix columns give the mean "
+             f"P(B ok | A ok) over the pairs that sit next to each other in the main chains, "
+             f"once for the chain version and once for the full matrix.", "",
+             "The labels: L1 means I' refused a start that would have worked. L2 means the "
+             "start was fine but the run itself failed. L3_early and L3_late mean T' stopped too "
+             "early or too late. L4 means the previous skill ended well, but its end state is "
+             "outside the next skill's true I. It is split into detected (I' refused to start) "
+             "and undetected (I' let it start, which is the proposal's optimistic L1). L4_worn_out "
+             "counts the L4 runs in which only a worn-out pickaxe kept the next skill from "
+             "starting; these runs are also part of the other two L4 columns.", ""]
     order = ["base", "optimism", "layout", "collect_fail", "durability"]
     for factor in order:
         names = [n for n, s in sets.items() if s["factor"] == factor]
         if factor in ("collect_fail", "durability", "layout"):
             names = ["base"] + names
         if factor == "base":
-            lines += ["## Training data (read off the base setting: the models n = "
-                      + ", ".join(map(str, a.ns)) + ")", ""]
+            lines += ["## Training data", "",
+                      "Every setting runs the true rules and the learned models n = "
+                      + ", ".join(map(str, a.ns)) + ", so this factor is read off the base "
+                      "setting.", ""]
         else:
-            lines += [f"## Factor: {factor}", ""]
+            lines += [f"## Factor: {factor}", "", INTRO[factor], ""]
         lines += ["| setting | model | chains ok | " + " | ".join(LABELS) +
                   " | matrix (chain) | matrix (full) | weakest full cells |",
                   "|---|---|---|" + "---|" * (len(LABELS) + 3)]

@@ -3,6 +3,7 @@
     python -m experiments.stage0 --layout generated
     python -m experiments.stage0 --layout generated --collect-fail 0.2 --durability 8
     python -m experiments.stage0 --layout generated --seeds 2 --ns 5 20 --heldout 50   # quick
+    python -m experiments.stage0 --layout generated --resummarize    # only rewrite the md
 
 For every seed and every amount of training data n, one TreeModel is trained (exactly the trees
 experiments.run would train for that seed) and checked on held-out real runs from all three
@@ -82,17 +83,21 @@ def table(results, title, src, kind, key, ns) -> list[str]:
 def summary(a, results, tag) -> str:
     ns = a.ns
     lines = [f"# Stage 0: {tag}", "",
-             f"TreeModel(source={a.source}, p_start={a.p_start}, p_done={a.p_done}); "
-             f"{len(results)} seeds; {a.heldout} held-out runs per skill and start-state "
-             f"distribution. Cells: mean ± standard deviation over the seeds.", "",
-             "Hyperparameters fixed for every experiment before the v2 runs and never tuned to "
-             "a result: decision trees grown fully (min_samples_leaf = 1), start iff the I' "
-             "estimate >= 0.5, done iff the T' estimate >= 0.5, training starts drawn the "
-             "\"play\" way. T' examples count each distinct state once per run.", "",
+             f"Each skill model is learned and checked on its own here, outside full chains. "
+             f"Model: TreeModel(source={a.source}, p_start={a.p_start}, p_done={a.p_done}). "
+             f"We used {len(results)} seeds, and {a.heldout} held-out runs per skill for each "
+             f"of the three start-state distributions. Every cell is the mean ± standard "
+             f"deviation over the seeds.", "",
+             "The settings below were fixed for all experiments before the v2 runs, and we did "
+             "not change them after seeing results. The decision trees are grown fully "
+             "(min_samples_leaf = 1). The agent starts a skill when the I' estimate is at least "
+             "0.5 and stops it when the T' estimate is at least 0.5. Training starts are drawn "
+             "the \"play\" way. In the T' data, each distinct state counts once per run.", "",
              "## Check 2: the skill reaches its subgoal from states inside its true I", "",
-             "Fraction of held-out starts inside the true I whose run reached the subgoal. "
-             "1.00 means the true I is exact; less than 1.00 can only come from what f(s) "
-             "cannot see (randomness, an occupied cell when placing). Does not depend on n.", "",
+             "Share of held-out starts inside the true I that reached the subgoal. A value of "
+             "1.00 means the true I is exact. Anything lower can only come from things f(s) "
+             "does not show, such as randomness or an occupied cell when placing something. "
+             "This check does not depend on n.", "",
              "| skill | " + " | ".join(SOURCES) + " |", "|---|" + "---|" * len(SOURCES)]
     for name in IN_CHAINS:
         cells = [mean_sd([r[ns[0]][src].get(name, {}).get("skill", {}).get("success_in_I",
@@ -100,12 +105,13 @@ def summary(a, results, tag) -> str:
                           for r in results]) for src in SOURCES]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines += ["", "## Training data of I': successful / failed runs", "",
-              "The n of a model is the number of real training runs per skill; how many of them "
-              "succeeded depends on the skill (the start states come from every chain that "
-              "calls it, so a crafting skill is often started away from its station). A tree "
-              "that saw no successful run can only say \"never start\" (L1); one that saw no "
-              "failed run can only say \"always start\". Cells: mean successful / failed runs "
-              "over the seeds, then in how many seeds there was no success / no failure.", "",
+              "n is the number of real training runs per skill. How many of them succeeded "
+              "depends on the skill. Training starts come from every chain that uses the skill, "
+              "so a crafting skill is often started away from its station and fails. A tree "
+              "that never saw a successful run can only answer \"never start\", which shows up "
+              "as L1. A tree that never saw a failed run can only answer \"always start\".", "",
+              "Each cell gives the mean number of successful / failed runs over the seeds, then "
+              "the number of seeds with no success and with no failure.", "",
               "| skill | " + " | ".join(f"n={n}" for n in ns) + " |", "|---|" + "---|" * len(ns)]
     for name in IN_CHAINS:
         cells = []
@@ -140,10 +146,20 @@ def main():
     p.add_argument("--p-done", type=float, default=0.5)
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--out", default="results/stage0")
+    p.add_argument("--resummarize", action="store_true",
+                   help="rewrite the md from the stored json, without training anything")
     a = p.parse_args()
     tag = world_tag(a)
     if a.source != "play" or a.p_start != 0.5 or a.p_done != 0.5:
         tag += f"+{a.source}-ps{a.p_start}-pd{a.p_done}"
+    if a.resummarize:
+        out = Path(a.out)
+        data = json.loads((out / f"{tag}.json").read_text())
+        results = [{int(n): r for n, r in res.items()} for res in data["results"]]
+        (out / f"{tag}.md").write_text(
+            summary(argparse.Namespace(**data["args"]), results, tag) + "\n")
+        print(f"stage 0, {tag}: rewrote {out / tag}.md")
+        return
 
     start = time.time()
     with ProcessPoolExecutor(max_workers=a.workers) as pool:

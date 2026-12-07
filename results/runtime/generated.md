@@ -1,8 +1,10 @@
 # Handbook, part 1: can the agent tell its break at runtime? (generated)
 
-30 seeds x 200 runs x 18 main chains = 108000 runs per model: Experiment 2's runs, but the agent goes on where only the ground truth would stop it. The true labels equal Experiment 2's (results/predict/generated.json) for every seed, model and chain: these are the same runs.
+These are Experiment 2's runs, 30 seeds x 200 runs x 18 main chains = 108000 runs per model. The one difference is that the agent keeps going in places where only the ground truth would have stopped it. We checked that every seed, model and chain has the same true labels as in results/predict/generated.json, so these really are the same runs.
 
-The agent sees, for every skill: its start and end features f(s) (inventory, durability, region, stations nearby), whether its own I' let it start, whether its own T' fired, and whether some action had no effect; it knows its goal and which skills mine with a pickaxe. It never sees the true I, T, D or the labels. Its symptoms (diagnostics/label.py, label_runtime), first one along the chain:
+For every skill, the agent sees its start and end features f(s) (inventory, durability, region, nearby stations), whether its own I' let it start, whether its own T' fired, and whether some action had no effect. It also knows its goal and which skills mine with a pickaxe. It never sees the true I, T, D or the labels.
+
+From this it reports one symptom per run, the first one along the chain (diagnostics/label.py, label_runtime):
 
 | symptom | what the agent sees | labels it can come from (by the rules) |
 |---|---|---|
@@ -14,18 +16,18 @@ The agent sees, for every skill: its start and end features f(s) (inventory, dur
 | stalled | T' never fired (out of steps) | L2, L3_late, L4, other, L3_early |
 | goal_missing | every T' fired, goal not in the inventory | L3_early, L4 |
 
-True labels: L1 = I' refused a start that would have worked; L2 = good start, the run failed (L2_detected: I' refused a start in I that would have failed); L3_early / L3_late = T' fired too early / too late; L4 = the previous skill ended well but its end state is outside the next skill's I (L4_detected: I' refused, L4: I' let it start).
+The true labels: L1 means I' refused a start that would have worked. L2 means the start was fine but the run failed; L2_detected means I' refused a start inside I that would have failed. L3_early and L3_late mean T' fired too early or too late. L4 means the previous skill ended well, but its end state is outside the next skill's I; L4_detected means I' refused, plain L4 means I' let it start.
 
 ## true
 
-Rows: symptom (% of all runs); cells: % of that symptom's runs with each true label; 'one label' = the largest cell (100 = the symptom identifies its label); 'same skill' = % of the symptom's failed runs in which the label is charged to the skill where the symptom showed.
+Each row is a symptom, with its share of all runs. The cells give how that symptom's runs split over the true labels, in %. "one label" is the largest cell; 100 means the symptom alone tells the label. "same skill" is the % of the symptom's failed runs in which the label is charged to the skill where the symptom showed up.
 
 | symptom | % of runs | ok | L4_detected | one label | same skill |
 |---|---|---|---|---|---|
 | ok | 99.87 | 100.0 | · | 100.0 | - |
 | refused | 0.13 | · | 100.0 | 100.0 | 100.0 |
 
-Read the other way: where does each true label show up? (% of that label's runs per symptom)
+The same runs the other way round: for each true label, the % of its runs that showed each symptom.
 
 | true label | % of runs | ok | refused_first | refused_pickaxe_broken | refused | stalled_pickaxe_broken | stalled | goal_missing |
 |---|---|---|---|---|---|---|---|---|
@@ -34,7 +36,7 @@ Read the other way: where does each true label show up? (% of that label's runs 
 
 ## n=5
 
-Rows: symptom (% of all runs); cells: % of that symptom's runs with each true label; 'one label' = the largest cell (100 = the symptom identifies its label); 'same skill' = % of the symptom's failed runs in which the label is charged to the skill where the symptom showed.
+Each row is a symptom, with its share of all runs. The cells give how that symptom's runs split over the true labels, in %. "one label" is the largest cell; 100 means the symptom alone tells the label. "same skill" is the % of the symptom's failed runs in which the label is charged to the skill where the symptom showed up.
 
 | symptom | % of runs | ok | L1 | L3_early | L4 | L4_detected | one label | same skill |
 |---|---|---|---|---|---|---|---|---|
@@ -42,7 +44,7 @@ Rows: symptom (% of all runs); cells: % of that symptom's runs with each true la
 | refused | 16.66 | · | 99.8 | 0.0 | · | 0.1 | 99.8 | 100.0 |
 | stalled | 2.67 | · | · | 97.0 | 3.0 | · | 97.0 | 3.0 |
 
-Read the other way: where does each true label show up? (% of that label's runs per symptom)
+The same runs the other way round: for each true label, the % of its runs that showed each symptom.
 
 | true label | % of runs | ok | refused_first | refused_pickaxe_broken | refused | stalled_pickaxe_broken | stalled | goal_missing |
 |---|---|---|---|---|---|---|---|---|
@@ -54,7 +56,7 @@ Read the other way: where does each true label show up? (% of that label's runs 
 
 ## n=20
 
-Rows: symptom (% of all runs); cells: % of that symptom's runs with each true label; 'one label' = the largest cell (100 = the symptom identifies its label); 'same skill' = % of the symptom's failed runs in which the label is charged to the skill where the symptom showed.
+Each row is a symptom, with its share of all runs. The cells give how that symptom's runs split over the true labels, in %. "one label" is the largest cell; 100 means the symptom alone tells the label. "same skill" is the % of the symptom's failed runs in which the label is charged to the skill where the symptom showed up.
 
 | symptom | % of runs | ok | L4 | L4_detected | one label | same skill |
 |---|---|---|---|---|---|---|
@@ -62,7 +64,7 @@ Rows: symptom (% of all runs); cells: % of that symptom's runs with each true la
 | refused | 0.07 | · | · | 100.0 | 100.0 | 100.0 |
 | stalled | 0.05 | · | 100.0 | · | 100.0 | 100.0 |
 
-Read the other way: where does each true label show up? (% of that label's runs per symptom)
+The same runs the other way round: for each true label, the % of its runs that showed each symptom.
 
 | true label | % of runs | ok | refused_first | refused_pickaxe_broken | refused | stalled_pickaxe_broken | stalled | goal_missing |
 |---|---|---|---|---|---|---|---|---|
@@ -72,14 +74,14 @@ Read the other way: where does each true label show up? (% of that label's runs 
 
 ## n=200
 
-Rows: symptom (% of all runs); cells: % of that symptom's runs with each true label; 'one label' = the largest cell (100 = the symptom identifies its label); 'same skill' = % of the symptom's failed runs in which the label is charged to the skill where the symptom showed.
+Each row is a symptom, with its share of all runs. The cells give how that symptom's runs split over the true labels, in %. "one label" is the largest cell; 100 means the symptom alone tells the label. "same skill" is the % of the symptom's failed runs in which the label is charged to the skill where the symptom showed up.
 
 | symptom | % of runs | ok | L4_detected | one label | same skill |
 |---|---|---|---|---|---|
 | ok | 99.87 | 100.0 | · | 100.0 | - |
 | refused | 0.13 | · | 100.0 | 100.0 | 100.0 |
 
-Read the other way: where does each true label show up? (% of that label's runs per symptom)
+The same runs the other way round: for each true label, the % of its runs that showed each symptom.
 
 | true label | % of runs | ok | refused_first | refused_pickaxe_broken | refused | stalled_pickaxe_broken | stalled | goal_missing |
 |---|---|---|---|---|---|---|---|---|

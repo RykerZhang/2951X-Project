@@ -294,26 +294,32 @@ def summary(a_args, results, tag) -> str:
     head = "| A -> B | " + " | ".join(models) + " |"
     rule = "|---|" + "---|" * len(models)
     lines = [f"# Experiment 1, composition matrix: {tag}", "",
-             f"{len(results)} seeds; up to {a_args.starts} start states inside the true I of A "
-             f"per seed (per A in the full matrix, per pair in the chain version), the same "
-             f"states for every model. Cells: mean ± standard deviation over the seeds. "
-             f"P(B ok | A ok) leaves out the runs in which B's subgoal already held when A "
-             f"ended (B had nothing to do; '-' = always so). Labels "
-             f"@B are charged to B (e.g. L4: A's end state is outside B's true I), @A to A "
-             f"although it reported success (L3_late: A stopped too late).", ""]
+             f"The matrix measures each handoff on its own: run skill A, and if it ends well, "
+             f"run skill B from where A stopped. We used {len(results)} seeds. Per seed, A "
+             f"starts from up to {a_args.starts} states inside its true I (per A in the full "
+             f"matrix, per pair in the chain version), and every model gets the same states. "
+             f"Cells are the mean ± standard deviation over the seeds.", "",
+             "P(B ok | A ok) leaves out runs where B's subgoal already held when A ended, "
+             "because B had nothing to do there. A '-' means this was always the case. A label "
+             "marked @B is charged to B, for example L4@B when A's end state is outside B's "
+             "true I. A label marked @A is charged to A even though A reported success, for "
+             "example L3_late@A when A stopped too late.", ""]
 
     lines += ["## Full matrix: P(B ok | A ok)", "",
-              "Rows A, columns B. A starts from play states toward any place where it is used. "
-              "Only pairs that are next to each other in some plan of the tech tree "
-              f"({len(FULL_PAIRS)} pairs); empty = no plan has B right after A. These start "
-              "states include random detours, which can use up resources the tech tree needs "
-              "only once; so a rare L2 can show up here even without randomness knobs (it "
-              "never can in a chain). A low cell whose runs end in L4@B is mostly not a "
-              "handoff that breaks in a chain: a random start inside I_A often lacks what B "
-              "also needs and a chain would have made or reached earlier (e.g. the stone "
-              "pickaxe for mine_coal -> mine_iron; the workbench nearby, or the iron, for "
-              "place_furnace -> make_iron_pickaxe). The chain version below starts A where "
-              "chains really call it.", ""]
+              "Rows are A, columns are B. A starts from play states, heading to any place where "
+              "it is used. Only pairs that appear next to each other in some plan of the tech "
+              f"tree are filled in ({len(FULL_PAIRS)} pairs); an empty cell means no plan has B "
+              "right after A.", "",
+              "These start states include random detours, and a detour can use up a resource "
+              "that the tech tree needs only once. That is why a rare L2 can show up here even "
+              "without the randomness knobs. In a chain without those knobs, L2 never "
+              "happens.", "",
+              "A low cell whose runs end in L4@B usually does not mean the handoff breaks in a "
+              "chain. A random start inside I_A often lacks something B also needs, which a "
+              "chain would have made or reached earlier. Two examples: the stone pickaxe for "
+              "mine_coal -> mine_iron, and the nearby workbench or the iron for place_furnace -> "
+              "make_iron_pickaxe. The chain version further down starts A where chains really "
+              "call it.", ""]
     for m in models:
         lines += [f"### {m}", "", "| A \\ B | " + " | ".join(FULL_SKILLS) + " |",
                   "|---|" + "---|" * len(FULL_SKILLS)]
@@ -335,7 +341,8 @@ def summary(a_args, results, tag) -> str:
                      for r in results]) for m in models) + " |")
 
     lines += ["", "## Chain pairs: chain version vs full matrix, P(B ok | A ok)", "",
-              "Same pair, two start distributions for A: like inside a chain / any use of A.",
+              "The same pair under two start distributions for A: the states A meets inside "
+              "a chain (chain), and any use of A (full).",
               "", "| A -> B | " + " | ".join(f"{m} chain | {m} full" for m in models) + " |",
               "|---|" + "---|" * (2 * len(models))]
     for fam, a, b in PAIRS:
@@ -354,8 +361,8 @@ def summary(a_args, results, tag) -> str:
     for version, keys, title in (("chain", [chain_key(*p) for p in PAIRS], "Chain version"),
                                  ("full", [f"{a}->{b}" for a, b in FULL_PAIRS], "Full matrix")):
         lines += ["", f"## {title}: why the pair failed although A ended well", "",
-                  "Share of the runs in which B was tried, summed over the seeds"
-                  + (" (pairs that never failed are left out)." if version == "full" else "."),
+                  "Share of the runs in which B was tried, summed over the seeds."
+                  + (" Pairs that never failed are left out." if version == "full" else ""),
                   "", head, rule]
         for key in keys:
             cells = [labels_cell(results, version, m, key) for m in models]

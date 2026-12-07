@@ -16,7 +16,7 @@ def test_check_against_experiment_2(tmp_path):
     res = [{"true": {ch: {"labels": {"ok": 2}} for ch in CHAINS}}]
     p = tmp_path / "w.json"
     p.write_text(json.dumps({"args": {"runs": 2}, "real": res}))
-    assert "equal" in check(res, ["true"], p, 2)
+    assert "same true labels" in check(res, ["true"], p, 2)
     bad = [{"true": {ch: {"labels": {"ok": 1, "L2@3": 1}} for ch in CHAINS}}]
     assert "MISMATCH" in check(bad, ["true"], p, 2)
     assert "Not checked" in check(res, ["true"], tmp_path / "none.json", 2)

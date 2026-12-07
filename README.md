@@ -210,7 +210,7 @@ python -m experiments.fixes --workers 10
 python -m experiments.l4_conditions
 ```
 
-Some scripts depend on others: `matrix` runs before `predict`, and `predict` before `failures`; `l2_model` needs `predict` and `knobs`; `l4_conditions` needs `fixes` and `knobs`. The raw numbers are stored in `results/**/*.json`. They are too large for git, and the same commands rebuild them exactly. To regenerate only the md files and figures, most scripts accept `--resummarize`.
+Some scripts depend on others: `matrix` runs before `predict`, and `predict` before `failures`; `l2_model` needs `predict` and `knobs`; `l4_conditions` needs `fixes` and `knobs`. The raw numbers are stored in `results/**/*.json`. They are too large for git, and the same commands rebuild them exactly. To rebuild only the reports from the stored json, add `--resummarize` to `stage0`, `matrix`, `predict`, `runtime`, `fixes` or `knobs`. `failures`, `l2_model` and `l4_conditions` only read stored data anyway, so just run them again.
 
 ---
 

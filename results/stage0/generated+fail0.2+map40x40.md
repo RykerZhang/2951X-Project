@@ -1,12 +1,12 @@
 # Stage 0: generated+fail0.2+map40x40
 
-TreeModel(source=play, p_start=0.5, p_done=0.5); 10 seeds; 300 held-out runs per skill and start-state distribution. Cells: mean ± standard deviation over the seeds.
+Each skill model is learned and checked on its own here, outside full chains. Model: TreeModel(source=play, p_start=0.5, p_done=0.5). We used 10 seeds, and 300 held-out runs per skill for each of the three start-state distributions. Every cell is the mean ± standard deviation over the seeds.
 
-Hyperparameters fixed for every experiment before the v2 runs and never tuned to a result: decision trees grown fully (min_samples_leaf = 1), start iff the I' estimate >= 0.5, done iff the T' estimate >= 0.5, training starts drawn the "play" way. T' examples count each distinct state once per run.
+The settings below were fixed for all experiments before the v2 runs, and we did not change them after seeing results. The decision trees are grown fully (min_samples_leaf = 1). The agent starts a skill when the I' estimate is at least 0.5 and stops it when the T' estimate is at least 0.5. Training starts are drawn the "play" way. In the T' data, each distinct state counts once per run.
 
 ## Check 2: the skill reaches its subgoal from states inside its true I
 
-Fraction of held-out starts inside the true I whose run reached the subgoal. 1.00 means the true I is exact; less than 1.00 can only come from what f(s) cannot see (randomness, an occupied cell when placing). Does not depend on n.
+Share of held-out starts inside the true I that reached the subgoal. A value of 1.00 means the true I is exact. Anything lower can only come from things f(s) does not show, such as randomness or an occupied cell when placing something. This check does not depend on n.
 
 | skill | play | chain | random |
 |---|---|---|---|
@@ -28,7 +28,9 @@ Fraction of held-out starts inside the true I whose run reached the subgoal. 1.0
 
 ## Training data of I': successful / failed runs
 
-The n of a model is the number of real training runs per skill; how many of them succeeded depends on the skill (the start states come from every chain that calls it, so a crafting skill is often started away from its station). A tree that saw no successful run can only say "never start" (L1); one that saw no failed run can only say "always start". Cells: mean successful / failed runs over the seeds, then in how many seeds there was no success / no failure.
+n is the number of real training runs per skill. How many of them succeeded depends on the skill. Training starts come from every chain that uses the skill, so a crafting skill is often started away from its station and fails. A tree that never saw a successful run can only answer "never start", which shows up as L1. A tree that never saw a failed run can only answer "always start".
+
+Each cell gives the mean number of successful / failed runs over the seeds, then the number of seeds with no success and with no failure.
 
 | skill | n=5 | n=20 | n=50 | n=200 |
 |---|---|---|---|---|

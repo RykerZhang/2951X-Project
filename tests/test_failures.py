@@ -55,7 +55,7 @@ def test_failures_reads_the_runs_of_experiment_2(tmp_path):
                     "H1: distinct break points", "H2: % of runs broken by each label",
                     "H2: in how many seeds", "Where the chains break"):
         assert section in md, section
-    assert "World A: every world has its own layout" in md
+    assert "World A: each world has its own layout" in md
     assert "## Validation condition (proposal)" in md
     assert "## Chains that fail the validation condition (reported apart)" in md
     assert "L1_proposal" in md

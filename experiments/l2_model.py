@@ -183,20 +183,24 @@ def compare(srcs, evs) -> list:
 
 def summary(rows, evs) -> str:
     lines = ["# A formal account of L2 (and of the worn-out L4)", "",
-             "Model (experiments/l2_model.py): with the true rules, the only randomness is that "
-             "a collect fails with probability p, and every mining action, failed or not, costs "
-             "1 pickaxe durability (a new pickaxe has D). A mining skill that still needs k "
-             "items starts inside its I iff its durability d >= k, and then", "",
+             "The model is in experiments/l2_model.py. With the true rules there is only one "
+             "source of randomness: a collect fails with probability p. Every mining action, "
+             "failed or not, costs 1 pickaxe durability, and a new pickaxe has D. A mining "
+             "skill that still needs k items starts inside its I exactly when its durability d "
+             "is at least k. It then fails (L2) with probability", "",
              "    P(L2 | d, k) = P(Binomial(d, 1 - p) < k)", "",
-             "If it succeeds, the swings it took are NegativeBinomial(k, 1 - p) cut at d, and the "
-             "durability left is the next mining skill's start: it cannot start (L4, worn-out "
-             "pickaxe) if that is below its own k. L2 and the worn-out L4 are one cause, the "
-             "pickaxe running out, split by WHEN it runs out: during a skill (L2) or between "
-             "two skills (L4). Pushing the durability distribution through a chain gives the "
-             "exact probabilities of both, per skill, for any p and D.", "",
+             "If it succeeds, the number of swings it took follows NegativeBinomial(k, 1 - p), "
+             "cut at d. Whatever durability is left is where the next mining skill starts. If "
+             "that is below the next skill's own k, the next skill cannot start, which is an "
+             "L4 with a worn-out pickaxe.", "",
+             "So L2 and the worn-out L4 have one cause, the pickaxe running out. The only "
+             "difference is when it runs out: during a skill (L2) or between two skills (L4). "
+             "Pushing the durability distribution through a chain gives the exact probability "
+             "of both at every skill, for any p and D.", "",
              "## P(L2 | d, k): one mining skill", "",
-             "Rows: durability at the start d; columns: items still needed k and p. '·' = d < k "
-             "(outside I: such a start is an L4, not an L2).", ""]
+             "Rows are the durability d at the start. Columns are the items still needed, k, "
+             "and the failure probability p. A '·' means d < k: the start is outside I, so it "
+             "would be an L4, not an L2.", ""]
     ks, ps = (2, 6), (0.05, 0.1, 0.2, 0.3)
     lines += ["| d | " + " | ".join(f"k={k}, p={p}" for k in ks for p in ps) + " |",
               "|---|" + "---|" * (len(ks) * len(ps))]
@@ -204,8 +208,9 @@ def summary(rows, evs) -> str:
         lines.append(f"| {d} | " + " | ".join(
             "·" if d < k else f"{100 * p_l2(d, k, p):.1f}%" for k in ks for p in ps) + " |")
     lines += ["", "## The needs of the main chains", "",
-              "What each chain's mining skills still need (k) and where a pickaxe is made "
-              "(durability back to D), read off one run without randomness.", "",
+              "For each chain: how many items (k) each mining skill still needs, and at which "
+              "positions a new pickaxe is made, which resets the durability to D. Read off one "
+              "run without randomness.", "",
               "| chain | mining skills (position: skill k) | new pickaxe at |", "|---|---|---|"]
     for ch in MAIN_CHAINS:
         mine = ", ".join(f"{i}: {CHAINS[ch][i]} {k}" for i, kind, k in evs[ch] if kind == "mine")
@@ -213,14 +218,18 @@ def summary(rows, evs) -> str:
         lines.append(f"| {ch} | {mine or '-'} | {reset or '-'} |")
 
     lines += ["", "## The model against the stored true-rule runs", "",
-              "Every stored setting with generated layouts (Experiment 2: "
-              "every run of the world; Experiment 4: its true-rule runs). Mean over the main "
-              "chains, in % of runs; predicted / measured. 'other L4' = L4 the model leaves out "
-              "(not a worn-out pickaxe: the rare placement-walk L4; the measured ok is lower by it). "
-              "'max abs. error' = the largest difference over the main chains in L2 and in "
-              "worn-out L4, the two the model is about, in percentage points; "
-              "'± 2 se' = twice the largest binomial standard error of a measured cell (how far "
-              "measured values scatter by chance with this many runs).", "",
+              "We compare the model with every stored setting that has generated layouts: all "
+              "runs of Experiment 2, and the true-rule runs of Experiment 4. Values are means "
+              "over the main chains, in % of runs, written as predicted / measured.", "",
+              "\"other L4\" is L4 that the model does not cover, meaning L4 not caused by a "
+              "worn-out pickaxe. With the true rules there is one such case: a rare L4 after "
+              "place_furnace. When no neighbouring cell can take the furnace without walling "
+              "something off, the skill first walks to a cell that has one, so the agent may "
+              "no longer be next to the workbench. The measured ok is lower by this amount. \"max abs. error\" is the "
+              "largest difference over the main chains in L2 and in worn-out L4, the two things "
+              "the model predicts, in percentage points. \"± 2 se\" is twice the largest "
+              "binomial standard error of a measured cell, which is how far measured values "
+              "scatter by chance with this many runs.", "",
               "| setting | p | D | runs per chain | ok | L2 | worn-out L4 | other L4 | "
               "max abs. error | ± 2 se |",
               "|---|---|---|---|---|---|---|---|---|---|"]

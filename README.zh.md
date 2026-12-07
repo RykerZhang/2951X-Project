@@ -210,7 +210,7 @@ python -m experiments.fixes --workers 10
 python -m experiments.l4_conditions
 ```
 
-脚本之间有先后顺序：`matrix` 在 `predict` 之前，`predict` 在 `failures` 之前；`l2_model` 要等 `predict` 和 `knobs` 跑完；`l4_conditions` 要等 `fixes` 和 `knobs` 跑完。原始数据存在 `results/**/*.json`，文件太大没放进 git，用同样的命令可以原样重建。如果只想重新生成 md 和图，大部分脚本可以加 `--resummarize`。
+脚本之间有先后顺序：`matrix` 在 `predict` 之前，`predict` 在 `failures` 之前；`l2_model` 要等 `predict` 和 `knobs` 跑完；`l4_conditions` 要等 `fixes` 和 `knobs` 跑完。原始数据存在 `results/**/*.json`，文件太大没放进 git，用同样的命令可以原样重建。如果只想根据已有的 json 重新生成报告，`stage0`、`matrix`、`predict`、`runtime`、`fixes`、`knobs` 加 `--resummarize` 就行；`failures`、`l2_model`、`l4_conditions` 本来就只读已存的数据，直接再跑一遍即可。
 
 ---
 

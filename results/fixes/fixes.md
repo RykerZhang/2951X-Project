@@ -1,8 +1,12 @@
 # Handbook, part 2: do the fixes work?
 
-10 seeds x 50 runs of every chain, per world, chain set, model and configuration; 20x20 map. Every configuration runs in the same worlds from the same freshly trained model of the seed (experiments/fixes.py: the fixes, their triggers and EPS = 0.05, MAX_EXTRA = 2 were fixed before running). 'none' = no fix: the baseline, as in Experiment 2. Success = the goal is in the inventory at the end. Chain sets: main (18 chains) and declared (36 chains: the planner model that believes collecting leaves the agent where it was; not in the main results because it breaks even with the true rules).
+Each fix is triggered by a symptom the agent can see at runtime, never by the true label. probe answers a refused start (L1): start anyway, once, and learn from what happens. renew answers pickaxe wear (L2 and the worn-out L4): craft a new pickaxe before a mining skill that cannot start or would fail with probability above EPS = 0.05, or after a stall with a broken pickaxe. backtrack answers a stall (L3_early): go back to an earlier collecting skill, collect up to MAX_EXTRA = 2 more items, and replay the chain from there. bridge answers a refused start (L4 from a wrong plan; with probe on, only once probe has failed): try the walking skills in a fixed order until I' accepts the skill. The fixes, their triggers and both constants were fixed before running (see the docstring of experiments/fixes.py).
 
-Labels (of the baseline run): L1 = I' refused a start that would have worked; L2 = good start, the run failed (_detected: I' refused a start that would have failed); L3_early = T' fired before the subgoal held; L4 = the previous skill ended well but its end state is outside the next skill's I (_detected: I' refused).
+We used 10 seeds x 50 runs of every chain, for each world, chain set, model and configuration, on the 20x20 map. World A has generated layouts and no randomness knobs; world B adds collect failures with probability 0.2. Every configuration runs in the same worlds and starts from the same freshly trained model of the seed. "none" means no fix; it is the baseline, as in Experiment 2. "all" means all four fixes together. A run succeeds if the goal is in the inventory at the end.
+
+There are two chain sets. main has the 18 main chains. declared has 36 chains from a planner model that believes collecting leaves the agent where it was. Those chains break even with the true rules, so they are not in the main results.
+
+The labels are those of the baseline run. L1 means I' refused a start that would have worked. L2 means the start was fine but the run failed; _detected means I' refused a start that would have failed. L3_early means T' fired before the subgoal held. L4 means the previous skill ended well, but its end state is outside the next skill's I; _detected means I' refused.
 
 ## World A, main chains
 
@@ -17,7 +21,7 @@ Labels (of the baseline run): L1 = I' refused a start that would have worked; L2
 
 ### Which breaks each fix repairs
 
-Rows: the label of the baseline run (and its % of all runs); cells: % of those runs that end with the goal under each configuration (summed over the seeds). The 'ok' row is harm: a fix that breaks a run that worked without it shows as less than 100.
+Each row is a label of the baseline run, with its share of all runs. Each cell is the % of those runs that reach the goal under that configuration, summed over the seeds. The ok row shows harm: if a fix breaks runs that worked without it, the value drops below 100.
 
 true:
 
@@ -47,7 +51,7 @@ n=200:
 
 ### Learning over the runs and fix usage
 
-Success in the first and the second half of the runs of a seed (the fixed runs keep learning, the baseline does not), and how often each fix acted, per run.
+Success in the first and the second half of a seed's runs, and how often each fix acted per run. The runs with fixes keep learning from one run to the next; the baseline does not.
 
 | model | config | first half | second half | probe | renew | backtrack | (not learned: replay not clean) | bridge |
 |---|---|---|---|---|---|---|---|---|
@@ -89,7 +93,7 @@ Success in the first and the second half of the runs of a seed (the fixed runs k
 
 ### Which breaks each fix repairs
 
-Rows: the label of the baseline run (and its % of all runs); cells: % of those runs that end with the goal under each configuration (summed over the seeds). The 'ok' row is harm: a fix that breaks a run that worked without it shows as less than 100.
+Each row is a label of the baseline run, with its share of all runs. Each cell is the % of those runs that reach the goal under that configuration, summed over the seeds. The ok row shows harm: if a fix breaks runs that worked without it, the value drops below 100.
 
 true:
 
@@ -125,7 +129,7 @@ n=200:
 
 ### Learning over the runs and fix usage
 
-Success in the first and the second half of the runs of a seed (the fixed runs keep learning, the baseline does not), and how often each fix acted, per run.
+Success in the first and the second half of a seed's runs, and how often each fix acted per run. The runs with fixes keep learning from one run to the next; the baseline does not.
 
 | model | config | first half | second half | probe | renew | backtrack | (not learned: replay not clean) | bridge |
 |---|---|---|---|---|---|---|---|---|
@@ -167,7 +171,7 @@ Success in the first and the second half of the runs of a seed (the fixed runs k
 
 ### Which breaks each fix repairs
 
-Rows: the label of the baseline run (and its % of all runs); cells: % of those runs that end with the goal under each configuration (summed over the seeds). The 'ok' row is harm: a fix that breaks a run that worked without it shows as less than 100.
+Each row is a label of the baseline run, with its share of all runs. Each cell is the % of those runs that reach the goal under that configuration, summed over the seeds. The ok row shows harm: if a fix breaks runs that worked without it, the value drops below 100.
 
 true:
 
@@ -212,7 +216,7 @@ n=200:
 
 ### Learning over the runs and fix usage
 
-Success in the first and the second half of the runs of a seed (the fixed runs keep learning, the baseline does not), and how often each fix acted, per run.
+Success in the first and the second half of a seed's runs, and how often each fix acted per run. The runs with fixes keep learning from one run to the next; the baseline does not.
 
 | model | config | first half | second half | probe | renew | backtrack | (not learned: replay not clean) | bridge |
 |---|---|---|---|---|---|---|---|---|
@@ -254,7 +258,7 @@ Success in the first and the second half of the runs of a seed (the fixed runs k
 
 ### Which breaks each fix repairs
 
-Rows: the label of the baseline run (and its % of all runs); cells: % of those runs that end with the goal under each configuration (summed over the seeds). The 'ok' row is harm: a fix that breaks a run that worked without it shows as less than 100.
+Each row is a label of the baseline run, with its share of all runs. Each cell is the % of those runs that reach the goal under that configuration, summed over the seeds. The ok row shows harm: if a fix breaks runs that worked without it, the value drops below 100.
 
 true:
 
@@ -299,7 +303,7 @@ n=200:
 
 ### Learning over the runs and fix usage
 
-Success in the first and the second half of the runs of a seed (the fixed runs keep learning, the baseline does not), and how often each fix acted, per run.
+Success in the first and the second half of a seed's runs, and how often each fix acted per run. The runs with fixes keep learning from one run to the next; the baseline does not.
 
 | model | config | first half | second half | probe | renew | backtrack | (not learned: replay not clean) | bridge |
 |---|---|---|---|---|---|---|---|---|

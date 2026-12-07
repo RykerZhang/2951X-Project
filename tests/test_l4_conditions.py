@@ -20,5 +20,5 @@ def test_summary_reports_both_conditions():
              "jobs": [job(w, st, {"ok": 4}) for w in "AB" for st in ("main", "declared")]}
     md = summary(fixes, ["true"], [(10, 0.2, 5.8, 2.4)], [(7, "moves/iron_pickaxe#03", 100.0)],
                  [("declared/x", "L4", "mine_stone -> make_stone_pickaxe"), ("declared/y", "ok", "-")])
-    assert "1 of 2 declared chains break with L4" in md
+    assert "1 of the 2 declared chains break with L4" in md
     assert "| 7 | moves/iron_pickaxe#03 | 100.0 |" in md

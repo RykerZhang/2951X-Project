@@ -174,59 +174,62 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
     used = [k for k in KINDS if any(c[k] for m in models for ch in CHAINS for c in cs[m][ch])]
     gs, fams = groups(), families()
     lines = [f"# Experiment 3, failure distribution: {tag}", "",
-             f"{n_seeds} seeds, {runs} runs of every chain per seed and model (the runs of "
-             f"experiments.predict), {len(MAIN_CHAINS)} main chains in {len(gs)} groups (goal of the "
-             f"chain; v1 = the five hand-written chains). Every failed run has one label, the "
-             f"first failure along the chain. A group's value is the mean over its chains; "
-             f"cells: mean ± standard deviation over the seeds, in %.", "",
-             "L1 = I' refused a start that would have worked; L2 = good start, the run itself "
-             "failed; L3_early / L3_late = T' stopped too early / too late; L4 = the previous "
-             "skill ended well but its end state is outside the next skill's I; detected = I' "
-             "refused to start, so the agent knew it could not go on.", ""]
+             f"This report counts how the chains of Experiment 2 broke; no new runs were made. "
+             f"We used {n_seeds} seeds and {runs} runs of every chain per seed and model. The "
+             f"{len(MAIN_CHAINS)} main chains fall into {len(gs)} groups: one per goal for the "
+             f"planner's chains, and one group, v1, for the hand-written chains. Each failed run gets one label: the "
+             f"first failure along the chain. A group's value is the mean over its chains. Cells "
+             f"are the mean ± standard deviation over the seeds, in %.", "",
+             "The labels: L1 means I' refused a start that would have worked. L2 means the start "
+             "was fine but the run itself failed. L3_early and L3_late mean T' stopped too early "
+             "or too late. L4 means the previous skill ended well, but its end state is outside "
+             "the next skill's I. Detected means I' refused to start, so the agent knew it could "
+             "not go on.", ""]
     if knobs_on:
-        lines += ["World B: every world has its own layout (randomness of positions) and the "
-                  "randomness knobs are on (collect failures and/or a shorter pickaxe "
-                  "durability; not in Crafter). Every L2 here comes from the knobs, and so does "
-                  "every L4 marked \"worn-out pickaxe\". A failed collect only costs a retry, "
-                  "but every mining action, failed or not, costs pickaxe durability; with the "
-                  "true rules a run breaks when the pickaxe wears out: during a mining skill that "
-                  "is L2 (the skill started inside its I and did not finish), between two skills "
-                  "it is L4 (the next skill cannot start). So L2 and the worn-out L4 have one "
-                  "cause here, told apart only by when it strikes.", ""]
+        lines += ["World B: each world has its own layout, and the randomness knobs are on "
+                  "(collect failures and/or a shorter pickaxe durability; Crafter has neither). "
+                  "Every L2 here comes from the knobs, and so does every L4 marked \"worn-out "
+                  "pickaxe\".", "",
+                  "A failed collect only costs a retry, but every mining action, failed or not, "
+                  "uses up pickaxe durability. With the true rules, a run breaks when the pickaxe "
+                  "wears out. If that happens during a mining skill, it is L2: the skill started "
+                  "inside its I and did not finish. If it happens between two skills, it is L4: "
+                  "the next skill cannot start. So here L2 and the worn-out L4 have the same "
+                  "cause and differ only in when it hits.", ""]
     else:
-        lines += ["World A: every world has its own layout (randomness of positions); no "
-                  "collect failures, no wear knob. The world never makes a run fail here, so "
-                  "no L2 can occur (any L2 would be a bug); that is why the plot has no L2 "
-                  "bars.", ""]
+        lines += ["World A: each world has its own layout, with no collect failures and no "
+                  "wear knob. Nothing in the world can make a run fail, so L2 cannot occur here "
+                  "(an L2 would mean a bug). That is why the plot has no L2 bars.", ""]
     if validation:
         lines += ["## Validation condition (proposal)", "",
-                  "True rules, no randomness at all (fixed layout, no knobs): every main chain "
-                  "should succeed. Chains that do not are reported apart, never in the main "
-                  "results. Which chains those are is fixed on the main map (20x20), so that "
-                  "every map runs the same chains; on another map such a chain may pass.", "",
+                  "With the true rules and no randomness at all (fixed layout, no knobs), every "
+                  "main chain should succeed. Chains that do not are reported separately and "
+                  "never enter the main results. Which chains those are is decided on the main "
+                  "map (20x20), so that every map runs the same chains. On another map such a "
+                  "chain may pass.", "",
                   "| chain | label | main |", "|---|---|---|"]
         for ch, lab in validation.items():
             lines.append(f"| {ch} | {lab} | {'no' if ch in NOT_VALIDATED else 'yes'} |")
         lines.append("")
 
     lines += ["## H1: share of failed runs per label, by chain family", "",
-              "The chain families weigh the same, whatever their number of chains. Only the "
-              "first failure of a run is labeled, so a chain that breaks early hides any "
-              "learning error after that point.", ""]
+              "Each chain family counts the same, however many chains it has. Only the first "
+              "failure of a run is labeled, so a chain that breaks early hides any learning "
+              "error that comes after it.", ""]
     lines += label_table(cs, fams, models, used, "family (chains)")
-    lines += ["", "failed runs = % of all runs; the label columns and detected = % of the "
-              "failed runs (chains and seeds with no failed run left out). The large sd of "
-              "small n is no noise: the seeds split into trees that learned a rule wrong and "
-              "trees that did not (see \"in how many seeds\" below).", ""]
+    lines += ["", "\"failed runs\" is a % of all runs. The label columns and \"detected\" are "
+              "% of the failed runs; chains and seeds with no failed run are left out.", "",
+              "The large sd at small n is not noise. The seeds split into trees that learned a "
+              "rule wrong and trees that did not (see \"in how many seeds\" below).", ""]
 
     bps = break_points(cs, models, runs)
     lines += ["## H1: distinct break points", "",
               f"A break point is one handoff (previous skill -> skill) with one label that broke "
-              f"at least {100 * BREAK_MIN:.0f}% of the runs of some chain. Each counts once, "
-              f"however many chains contain it, so orderings of the same skills do not "
-              f"multiply it. Break points with different previous skills can still share one "
-              f"cause (e.g. a skill called away from the workbench after different collecting "
-              f"skills).", "",
+              f"at least {100 * BREAK_MIN:.0f}% of the runs of some chain. Each one counts once, "
+              f"however many chains contain it, so different orderings of the same skills do not "
+              f"inflate the count. Break points with different previous skills can still share a "
+              f"cause, for example a skill that is called away from the workbench after several "
+              f"different collecting skills.", "",
               "| model | break points | " + " | ".join(used) + " |",
               "|---|---|" + "---|" * len(used)]
     for m in models:
@@ -252,13 +255,14 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
     extra = ["L4_detected", "L4_undetected"] + (["L4_worn_out"] if knobs_on else []) + \
         ["L1_proposal"]
     lines += ["## H2: % of runs broken by each label (compare true with the n's)", "",
-              "L4 is split into detected (I' refused to start: the agent knew) and undetected "
-              "(I' let the next skill start outside its true I)"
-              + ("; L4_worn_out = the L4 runs in which only a worn-out pickaxe kept the next "
-                 "skill from starting (bad luck with the knobs)" if knobs_on else "") +
-              ". L1_proposal = L1 + undetected L4: the proposal's L1 also covers an I' that is "
-              "too optimistic (starts the next skill outside its true I); the labels charge "
-              "that to the handoff (L4). Both readings can be taken from this table.", "",
+              "L4 is split in two. Detected means I' refused to start, so the agent knew. "
+              "Undetected means I' let the next skill start outside its true I."
+              + (" L4_worn_out counts the L4 runs in which only a worn-out pickaxe kept the "
+                 "next skill from starting, which is bad luck with the knobs." if knobs_on else "")
+              + "", "",
+              "L1_proposal = L1 + undetected L4. In the proposal, L1 also covers an I' that is "
+              "too optimistic and starts the next skill outside its true I. Our labels charge "
+              "that case to the handoff (L4). Both readings can be taken from this table.", "",
               "| family / goal | model | ok | " + " | ".join(used + extra) + " |",
               "|---|---|---|" + "---|" * (len(used) + len(extra))]
     for g, chains in {**fams, **gs}.items():
@@ -271,11 +275,12 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
     lines.append("")
 
     lines += ["## H2: in how many seeds did the learned rules make a learning error?", "",
-              "One tree pair is learned per seed. Without randomness a tree is right or wrong "
-              "for every run alike, so the bars of the n's are mostly the share of seeds whose "
-              "tree learned a wrong rule. Cell: seeds in which at least one run of the group's "
-              "chains broke with L1 or L3 / all seeds. Errors hidden behind an earlier break "
-              "(first failure wins) are not counted.", "",
+              "One pair of trees is learned per seed. Without randomness, a tree is right or "
+              "wrong the same way in every run, so for the learned models the bars mostly show "
+              "the share of seeds whose tree learned a wrong rule.", "",
+              "Each cell is the number of seeds in which at least one run of the group's chains "
+              "broke with L1 or L3, out of all seeds. Errors hidden behind an earlier break are "
+              "not counted, since only the first failure is labeled.", "",
               "| family / goal | " + " | ".join(models) + " |", "|---|" + "---|" * len(models)]
     for g, chains in {**fams, **gs}.items():
         cells = []
@@ -289,10 +294,11 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
 
     # Where: which handoff (previous skill -> skill) gets which label, over all chains
     lines += ["## Where the chains break: handoffs", "",
-              f"Failed runs of the {len(MAIN_CHAINS)} main chains, summed over chains and seeds, by the "
-              f"skill the label is charged to and the skill before it. % of all failed runs of "
-              f"that model; handoffs with at least {100 * WHERE_MIN:.0f}% for some model. "
-              f"chains = in how many chains the handoff occurs.", "",
+              f"Failed runs of the {len(MAIN_CHAINS)} main chains, summed over chains and seeds "
+              f"and sorted by the skill the label is charged to and the skill before it. Each "
+              f"cell is a % of all failed runs of that model. Only handoffs with at least "
+              f"{100 * WHERE_MIN:.0f}% for some model are shown. \"chains\" is the number of "
+              f"chains in which the handoff occurs.", "",
               "| previous -> skill | label | chains | " + " | ".join(models) + " |",
               "|---|---|---|" + "---|" * len(models)]
     tally = {m: defaultdict(int) for m in models}
@@ -318,8 +324,9 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
             f"{100 * tally[m][k] / total[m]:.1f}" if total[m] else "-" for m in models) + " |")
 
     lines += ["", "## Chains that fail the validation condition (reported apart)", "",
-              "They break even with the true rules and no randomness, so they are not in any "
-              "result above. % of runs per label, mean ± sd over the seeds.", "",
+              "These chains break even with the true rules and no randomness, so they are left "
+              "out of every result above. Cells are % of runs per label, mean ± sd over the "
+              "seeds.", "",
               "| chain | model | ok | " + " | ".join(used + extra) + " |",
               "|---|---|---|" + "---|" * (len(used) + len(extra))]
     for ch in NOT_VALIDATED:
