@@ -229,10 +229,22 @@ def summary(rows, evs) -> str:
               "largest difference over the main chains in L2 and in worn-out L4, the two things "
               "the model predicts, in percentage points. \"± 2 se\" is twice the largest "
               "binomial standard error of a measured cell, which is how far measured values "
-              "scatter by chance with this many runs.", "",
+              "scatter by chance with this many runs. The two maxima can come from different "
+              "chains, so they are only a rough check.", "",
+              "The last column is the check chain by chain: the number of main chains whose "
+              "measured value is within 2 binomial standard errors of the prediction, with the "
+              "standard error computed from the predicted probability and the runs per chain. "
+              "Every chain passes for L2 in every setting. For the worn-out L4, the chains that "
+              "miss are always iron chains (pickaxe and sword share the same prefix, so they come "
+              "in pairs), and the model predicts too low there. The largest gap is 1.75 "
+              "percentage points (collect_fail 0.1, chains #02); all others are under 1 point, "
+              "often 1 run in 500 against a predicted 0.01-0.1%, where a normal-approximation "
+              "band is too narrow to mean much. The main settings (Experiment 2, 2000-6000 "
+              "runs per chain) pass for every chain. Read this column as a description, not as "
+              "independent tests: chains that share a prefix come in pairs.", "",
               "| setting | p | D | runs per chain | ok | L2 | worn-out L4 | other L4 | "
-              "max abs. error | ± 2 se |",
-              "|---|---|---|---|---|---|---|---|---|---|"]
+              "max abs. error | ± 2 se | chains within 2 se (L2 / worn-out L4) |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
     by = defaultdict(list)
     for r in rows:
         by[r["setting"]].append(r)
@@ -243,11 +255,13 @@ def summary(rows, evs) -> str:
         err = max(abs(r[k][0] - r[k][1]) for r in rs for k in ("L2", "L4w"))
         se = max(2 * (r[k][1] * (1 - r[k][1]) / r["runs"]) ** 0.5
                  for r in rs for k in ("L2", "L4w"))
+        within = [sum(abs(r[k][0] - r[k][1]) <= 2 * (r[k][0] * (1 - r[k][0]) / r["runs"]) ** 0.5
+                      + 1e-12 for r in rs) for k in ("L2", "L4w")]
         lines.append(f"| {name} | {rs[0]['p']} | {rs[0]['D']} | {rs[0]['runs']} | "
                      f"{avg('ok', 0):.1f} / {avg('ok', 1):.1f} | {avg('L2', 0):.1f} / "
                      f"{avg('L2', 1):.1f} | {avg('L4w', 0):.1f} / {avg('L4w', 1):.1f} | "
                      f"{100 * sum(r['L4o'] for r in rs) / len(rs):.2f} | {100 * err:.1f} | "
-                     f"{100 * se:.1f} |")
+                     f"{100 * se:.1f} | {within[0]}/{len(rs)} / {within[1]}/{len(rs)} |")
     return "\n".join(lines) + "\n"
 
 

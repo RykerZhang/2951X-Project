@@ -40,8 +40,8 @@ from skills.library import CHAINS, MAIN_CHAINS
 COL, TEXT = 3.35, 7.0                     # inches: one column, the full text width
 INK, MUTED, GRID = "#222222", "#666666", "#e6e6e6"
 # one color per label, in every figure (dataviz categorical slots 1-5, in order)
-LABEL = {"L1": "#257de0", "L2": "#f47230", "L3_early": "#00b894", "L3_late": "#f2a600",
-         "L4": "#ee7fac", "other": "#008a17"}
+LABEL = {"L1": "#257de0", "L2": "#f47230", "L2_detected": "#6a4ce2", "L3_early": "#00b894",
+         "L3_late": "#f2a600", "L4": "#ee7fac", "other": "#008a17"}
 # the learned models: one blue ramp, light = little data (validated as an ordinal ramp);
 # the true rules in black
 MODEL = {"true": INK, "n=5": "#84b9f3", "n=20": "#338ced", "n=50": "#1b64be",
@@ -60,7 +60,8 @@ plt.rcParams.update({
 
 
 def save(fig, out, name):
-    fig.savefig(out / f"{name}.pdf", bbox_inches="tight", pad_inches=0.02)
+    fig.savefig(out / f"{name}.pdf", bbox_inches="tight", pad_inches=0.02,
+                metadata={"CreationDate": None})          # same figure, same bytes
     fig.savefig(out / f"{name}.png", bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
@@ -166,11 +167,10 @@ def fig1(out):
 def fig2(out, fixes_path):
     fixes = json.loads(Path(fixes_path).read_text())
     models = ["true"] + [f"n={n}" for n in fixes["args"]["ns"]]
-    kinds = ["L1", "L2", "L3_early", "L3_late", "L4", "other"]
-    used = [k for k in kinds if any(statistics.mean(v) > 0 for w in ("A", "B")
-                                    for s in ("main", "declared") for m in models
-                                    for k2, v in shares(fixes["jobs"], w, s, m).items()
-                                    if k2 == k and v)]
+    kinds = ["L1", "L2", "L2_detected", "L3_early", "L3_late", "L4", "other"]
+    sh = {(w, st, m): shares(fixes["jobs"], w, st, m) for w in ("A", "B")
+          for st in ("main", "declared") for m in models}
+    used = [k for k in kinds if any(v[k] and statistics.mean(v[k]) > 0 for v in sh.values())]
     fig, axes = plt.subplots(1, 2, figsize=(TEXT, 2.15), sharey=True)
     for ax, world, title in zip(axes, ("A", "B"),
                                 ("World A: layouts random, no collect failures",
@@ -179,15 +179,22 @@ def fig2(out, fixes_path):
         for g, set_name in enumerate(("main", "declared")):
             for i, m in enumerate(models):
                 x = g * (len(models) + 1) + i
-                sh = shares(fixes["jobs"], world, set_name, m)
+                one = sh[(world, set_name, m)]
                 bottom = 0.0
                 for k in used:
-                    h = statistics.mean(sh[k]) if sh[k] else 0.0
+                    h = statistics.mean(one[k]) if one[k] else 0.0
                     if h > 0:
                         ax.bar(x, h, bottom=bottom, color=LABEL[k], width=0.72,
                                edgecolor="white", linewidth=0.8)
                     bottom += h
-                ax.text(x, bottom + 1.5, f"{bottom:.1f}", ha="center", va="bottom",
+                # spread over the seeds: sd of the share of runs that broke
+                per_seed = [sum(one[k][i] for k in kinds if one[k])
+                            for i in range(len(one["L1"]))]
+                sd = statistics.stdev(per_seed) if len(per_seed) > 1 else 0.0
+                if sd > 0:
+                    ax.errorbar(x, bottom, yerr=[[min(sd, bottom)], [sd]], fmt="none",
+                                ecolor=INK, elinewidth=0.7, capsize=1.8)
+                ax.text(x, bottom + sd + 1.5, f"{bottom:.1f}", ha="center", va="bottom",
                         fontsize=6, color=MUTED)
                 ticks.append(x)
                 ticklabels.append(m)
@@ -200,7 +207,8 @@ def fig2(out, fixes_path):
             ax.text(g * (len(models) + 1) + (len(models) - 1) / 2, -0.2, label, ha="center",
                     va="top", fontsize=7, transform=tr)
         ax.set_title(title, loc="left")
-        ax.set_ylim(0, 100)
+        ax.set_ylim(0, 115)
+        ax.set_yticks(range(0, 101, 20))
         ax.set_xlim(-0.7, 2 * len(models) + 0.7)
     axes[0].set_ylabel("% of runs that broke")
     fig.legend(handles=[Patch(color=LABEL[k], label=k) for k in used], loc="lower center",
@@ -268,7 +276,12 @@ def fig4(out, knobs_path):
         order = sorted(range(len(xs)), key=lambda i: xs[i])
         xs, names = [xs[i] for i in order], [names[i] for i in order]
         for m in models:
-            ok = [100 * mean(chain_stats(results[n], m)["ok"]) for n in names]
+            per = [[100 * v for v in chain_stats(results[n], m)["ok"]] for n in names]
+            ok = [statistics.mean(v) for v in per]
+            sd = [statistics.stdev(v) if len(v) > 1 else 0.0 for v in per]
+            ax.fill_between(xs, [max(0, o - d) for o, d in zip(ok, sd)],
+                            [min(100, o + d) for o, d in zip(ok, sd)], color=MODEL[m],
+                            alpha=0.10 if m != "true" else 0.08, linewidth=0, zorder=1)
             ax.plot(xs, ok, color=MODEL[m], lw=1.4 if m != "true" else 1.2,
                     ls=(0, (4, 2)) if m == "true" else "-", marker="o", markersize=2.8,
                     label="true rules" if m == "true" else m, zorder=3 if m == "true" else 2)

@@ -83,7 +83,7 @@ previous skill ends ─L4/L1─▶ A starts ─L2─▶ A runs ─L3─▶ A end
 
 L4 has three cases. L4_detected means I' also says the skill cannot start, so the agent knows it is stuck. L4_undetected means I' wrongly lets the skill start, and it then fails. The proposal's "optimistic L1" is L4_undetected, so the tables also have a column L1_proposal = L1 + L4_undetected. L4_worn_out means the pickaxe has too little durability for the next mining skill to start.
 
-L2 also has L2_detected: the state is inside the true I, but this run would fail, and I' did not let it start.
+L2 also has L2_detected: the state is inside the true I, but this run would fail, and I' did not let it start. The skill never ran, so it is not a failure during execution, and the tables and figures count it apart from L2 (in violet). "Would fail" comes from one try on a copy of the world with the same random numbers, so in world B whether a refusal counts as L1 or L2_detected depends on one random draw.
 
 The labels are assigned by `label()` in `diagnostics/label.py`, which uses the simulator's ground truth (the true I and T and the outcome of each run).
 
@@ -265,7 +265,9 @@ Each folder under `results/` belongs to one experiment. In file names, `generate
 
 One `.md` per world, tables only. Check 2 asks whether each skill completes from inside its true I. Another table lists the successful and failed runs in I''s training data. Check 1 is how often I' agrees with the true I, and check 3 is whether T' stops at the right time. Each check is measured on three kinds of start states: play, chain and random.
 
-In world A, check 2 is 1.00 everywhere, so the true I is correct. At n=5 some skills' I' agree only about 0.87 of the time, because their training data may contain no success at all. From n=20 on, agreement is essentially 1.00.
+In world A, check 2 is 1.00 everywhere, so the true I is correct. At n=5 some skills' I' agree only about 0.87 of the time, because their training data may contain no success at all. From n=20 on, agreement on play and chain starts is essentially 1.00. Random starts are different: `place_furnace` agrees only 0.43 of the time from n=5 to n=200, and `walk_to_workbench` 0.49, because most random starts are states never seen in training. The start distribution changes how a single skill scores, the same effect that makes the full matrix of Exp 1–2 underestimate whole chains.
+
+In world B, check 2 is not 1.00 everywhere: `mine_stone` scores 0.91, 0.93 and 0.87 on play, chain and random starts, and `mine_coal` 0.95–0.96. The durability is enough to start the skill, but a few missed collects can use it up during the run, which is where L2 comes from (see `results/l2/`).
 
 ### `results/matrix/`: Exp 1
 
@@ -277,19 +279,19 @@ A lower value means a weaker handoff. The weakest cells of the full version are 
 
 `<world>.md` has the tables and `<world>.png` the scatter plot. Each dot in the figure is one chain. The x-axis is the predicted success rate (the product of matrix cells) and the y-axis the real success rate. The left column uses the chain-version matrix and the right column the full matrix; each row is one model (true, n=5, n=20, n=200). A dot on the dashed line is an exact prediction, and a dot above it means the prediction was too low. Blue dots are planner chains and orange dots the hand-written v1 chains.
 
-The chain version predicts almost exactly; with the true rules the mean error is 0.000. The full version is consistently too low, by 0.27 on average, and only 10 of the 18 chains are within ±0.10. So pairwise handoffs can predict whole chains, but only when they are measured in the states the chain actually reaches. Measured from random states, they underestimate.
+The chain version predicts almost exactly; with the true rules the mean error is 0.000. The full version is consistently too low, by 0.27 on average, and only 10 of the 18 chains are within ±0.10. The chain version is accurate partly by construction: its start states come from running the earlier part of the chain, so the tools, items and position the earlier skills left are already in them. It cannot show that pairwise information is enough. What we can conclude is that the success of a handoff depends on the distribution of start states, and that the proposal's full matrix, measured from random states, consistently underestimates whole chains.
 
 ### `results/failures/`: Exp 3
 
 Three kinds of files: `<world>.md`, `<world>.png` and `<world>_l4.png`.
 
-In `<world>.png`, each group of bars is the chains for one goal (for example, `moves/iron_pickaxe` is all the iron-pickaxe chains), and each bar is one model. The bar height is the percentage of runs that failed, and the colour is the break type: L1 blue, L2 orange, L3_early green, L4 pink. The thin line is the standard deviation of the total failure rate across seeds. When a segment is too small to see, its value is written above the bar. World A has no randomness during execution, so L2 cannot occur there, and its figure has no L2.
+In `<world>.png`, each group of bars is the chains for one goal (for example, `moves/iron_pickaxe` is all the iron-pickaxe chains), and each bar is one model. The bar height is the percentage of runs that failed, and the colour is the break type: L1 blue, L2 orange, L2_detected violet, L3_early green, L4 pink. The thin line is the standard deviation of the total failure rate across seeds. When a segment is too small to see, its value is written above the bar. World A has no randomness during execution, so L2 cannot occur there, and its figure has no L2.
 
 `<world>_l4.png` shows only L4, per chain family (moves, v1) and model, with detected and undetected in two colours. "no L4 in any run" marks a panel with no L4 at all.
 
 The md files also have the validation condition, H1 counted by chain family and by break point, the H2 table, how many seeds learned a rule wrong, and exactly which handoff broke.
 
-With the true rules, L1 and L3 are 0, so H2 holds. H1 does not hold for the main chains. In world A with the true rules only 0.2% of runs fail, all of them L4: `place_furnace` sometimes has to step aside before it can place the furnace. At n=5, world A's failures are mostly L1 (15.6% of all runs) and L3_early (3.3%). In world B the failures are mostly L2 (7.7%); L4 is 2.9%, almost all of it from pickaxe wear. From n=20 on, the learned rules do about as well as the true ones.
+With the true rules, L1 and L3 are 0, so H2 holds (that half follows from the true model itself). H1 asks what share of the failures are L4; the table "H1: share of failed runs per label, pooled" counts every failed run of a group of chains and all seeds once. For the 18 main chains: in world A with the true rules and from n=20 on, only 0.13% of runs fail, and 100% of those failures are L4, all because `place_furnace` sometimes has to step aside before it can place the furnace. At n=5, 19.3% of runs fail, 86.1% of them L1 and only 0.5% L4. In world B with the true rules, 8.8% of runs fail, 74.2% of them L2 and 25.8% L4, almost all from pickaxe wear. As a share of all runs, the 14 moves chains have L1 15.6% and L3_early 3.3% in world A at n=5, and L2 7.7% and L4 2.9% in world B with the true rules. From n=20 on, the learned rules do about as well as the true ones.
 
 ### `results/knobs/`: Exp 4
 
@@ -299,7 +301,7 @@ A pessimistic I' mostly affects n=5: at p_start 0.8, success drops to 12%. The c
 
 ### `results/l2/`: the L2 formula against the measured runs
 
-`l2.md` has the formulas, a table of P(L2 | d, k), how much each chain needs to mine, and the predicted and measured rates. In `l2.png`, the left panel is L2 and the right panel the worn-out L4. Each dot is one main chain in one setting; the x-axis is the formula's value and the y-axis the measured value, and the colour marks the setting (the Exp 2 worlds and the Exp 4 settings). In every setting the formula and the measurements agree within 2 standard errors.
+`l2.md` has the formulas, a table of P(L2 | d, k), how much each chain needs to mine, and the predicted and measured rates. In `l2.png`, the left panel is L2 and the right panel the worn-out L4. Each dot is one main chain in one setting; the x-axis is the formula's value and the y-axis the measured value, and the colour marks the setting (the Exp 2 worlds and the Exp 4 settings). In the main world B experiment (6000 runs per chain) the largest error is 0.7 percentage points; over the Experiment 4 settings (500 runs per chain) it is 3.2 points, and the model is slightly low for the worn-out L4 on a few iron chains, by at most 1.75 points. The table's last column checks chain by chain whether the measured value is within 2 binomial standard errors. Read it as a description only: the iron pickaxe and iron sword chains share a prefix and come in pairs, and some events happen once in 500 runs, so it is not a set of independent tests.
 
 ### `results/runtime/`: Handbook part 1
 
@@ -328,9 +330,11 @@ Success rates before and after:
 
 There is one side effect. In world B at n=5, renew leaves 2 wood pickaxes in the inventory, a state the trees never saw in training, and a few seeds do slightly worse. The backtrack learning rule was also changed twice: a replay that happened to make a new pickaxe, or happened to pass the workbench, was being taken as evidence that T' had stopped too early. Details are at the top of `experiments/fixes.py`.
 
+Read these numbers with two limits in mind. The fixes were tested on the same seeds they were developed on, with no confirmation on new seeds, so they may be optimistic. They also use a fair amount of knowledge about the skills: renew knows the true collect failure probability, backtrack knows which skills collect, and bridge tries a fixed list of walking skills. They are mechanism-specific repairs for a known skill structure, not a general diagnosis algorithm.
+
 ### `results/l4/`: when L4 dominates
 
-`l4.md` and `l4.png`. The figure shows world A on the left and world B on the right. On each side, the left group is the main chains and the right group the declared chains. Each bar is one model, the colours are break types, and the height is the percentage of runs that failed.
+`l4.md` and `l4.png`. The figure shows world A on the left and world B on the right. On each side, the left group is the main chains and the right group the declared chains. Each bar is one model, the colours are break types, and the height is the percentage of runs that failed. L2_detected is drawn apart from L2 (in violet). The comparison is a controlled one: the declared chains come from a planner model that does not know collecting moves the agent, so they systematically leave out the walk back. It shows that a wrong planner model causes L4, not how common L4 is in general.
 
 L4 becomes common in two situations. The first is when the chain designer's assumptions about what the skills do are wrong. With the true rules, the declared chains break at L4 in 89% of runs in world A and 80% in world B, against 0–2.4% for the main chains. The second is when skills share a resource that runs out at random, here the pickaxe durability. Lowering it from 10 to 7 raises L4 from 2.4% to 17.8%, but L2 grows faster. Only a few chains break at L4 100% of the time at durability 7: those that mine stone and coal back to back without a new pickaxe in between.
 
@@ -343,15 +347,15 @@ Stage 0 and Exp 1–3 on the v1 world (git tag `v1-world`). Kept as a record onl
 ## 7. Findings so far
 
 1. The validation condition holds: with the true rules and no randomness, all 18 main chains succeed. `v1/iron_pickaxe` does not and is reported separately.
-2. H2 holds: with the true rules L1 and L3 disappear. What remains is L4 (world A, 0.2%) and the L2 and L4 caused by pickaxe wear (world B).
-3. H1 does not hold for the main chains: L4 is not the most common break. Learning error mostly causes L1 and L3_early, and randomness during execution mostly causes L2. L4 dominates only when the chain designer's assumptions about the skills' effects are wrong (declared chains, 80–89%).
-4. Pairwise handoffs predict whole chains if they are measured in chain states. The chain-version matrix predicts almost exactly; the full matrix (random starts) underestimates by 0.27 on average.
+2. H2 holds, but its first half follows from the definitions: with the true rules, I' and T' are the true I and T, so L1 and L3 cannot happen, in the proposal's taxonomy as well. What the experiment does test is that L4 remains, and it is small: 0.2% in world A (the extra walk when placing the furnace) and 2.9% in world B (almost all pickaxe wear).
+3. H1's prediction that most failures are L4 is supported only under some conditions, counting pooled shares of the failed runs. With no randomness during execution and correct rules, failures are very rare and 100% of them are L4, all from one cause (the extra walk when placing the furnace). With little data, failures are mostly L1 (86% in world A and 75% in world B at n=5). With randomness during execution, L2 is more than half of the failures with the true rules and at n=200 (74%, 60%) and the largest kind at n=20 (47%). For H1's other prediction, that pairwise handoffs predict whole chains, see item 4. As a share of all runs, the main chains rarely break at handoffs. L4 also dominates in two situations we constructed: when the planner uses a wrong model of the skills' effects (declared chains, 80–89%; a controlled comparison, not a natural rate), and, for single chains, when skills share a pickaxe that wears out (100% L4 at durability 7).
+4. The proposal's matrix (the full version, random starts) does not predict whole chains: with the true rules it underestimates by 0.23–0.27 on average. The chain version (start states the chain actually reaches) is almost exact, but partly by construction. What we can conclude is that the success of a handoff depends on the distribution of start states.
 5. Results at n=5 are unstable; from n=20 on, the learned rules do about as well as the true ones.
-6. L2 has an exact formula, and it matches the measured runs.
+6. L2 has an exact formula, and it matches the measured runs. L2 and the worn-out L4 have the same cause and differ only in when the pickaxe runs out, so L1–L4 say where a run failed, not necessarily why.
 7. Only some breaks can be identified at runtime. Each of the two broken-pickaxe symptoms corresponds to a single label. Refusals cannot be told apart. L3_early appears as a later skill stalling, so the agent has to look back for the cause.
-8. All four fixes help. With all of them, world B reaches nearly 100% from n=20 on, and bridge repairs part of the wrongly designed chains.
+8. All four fixes help, given a known skill structure. With all of them, the main chains in world B go from 89.5% to 99.6% at n=20, from 90.7% to 99.4% at n=200, and from 69.6% to 86.8% at n=5, where the standard deviation across seeds is still 27.7 points; the declared chains reach at most 38.6%. The fixes were tested on the seeds they were developed on, so the numbers may be optimistic.
 
-When writing conclusions, keep in mind that we designed the world, so the share of each break type depends on that design. Write "in the world and skills we built…". Prefer patterns that hold across conditions, for example that more data lowers L1 while L4 barely changes, and before/after comparisons within one world. All parameters and thresholds were fixed before we looked at results, and none were tuned to make a break type more or less common.
+When writing conclusions, keep in mind that we designed the world, so the share of each break type depends on that design. Write "in the world and skills we built…". Prefer patterns that hold across conditions, for example that more data lowers L1 while L4 barely changes, and before/after comparisons within one world. v1 was a pilot. The v2 world, thresholds and tree hyperparameters were frozen before the final runs (world B's collect failure probability of 0.2 was picked in a pilot), and nothing was tuned afterwards to make a break type more or less common. The no-wear control of Experiment 4 was added after the first sweep, and the fixes were developed on the same seeds they were tested on. The paper should say so.
 
 ---
 

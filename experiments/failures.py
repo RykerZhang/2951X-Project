@@ -42,7 +42,9 @@ from pathlib import Path
 from env.cli import add_world_args, world_tag
 from skills.library import CHAINS, MAIN_CHAINS, NOT_VALIDATED
 
-KINDS = ("L1", "L2", "L3_early", "L3_late", "L4", "other")
+# L2_detected (I' refused a start in I that would have failed) is kept apart from L2: the skill
+# never ran, so it is an avoided risk, not a failure during execution. It still ends the chain.
+KINDS = ("L1", "L2", "L2_detected", "L3_early", "L3_late", "L4", "other")
 WHERE_MIN = 0.01            # "where" table: handoffs with at least 1% of the failed runs
 BREAK_MIN = 0.01            # a break point breaks at least 1% of the runs of some chain
 
@@ -63,6 +65,8 @@ def counts(entry) -> dict:
         kind, detected, pos = parse(key)
         if kind == "ok":
             continue
+        if kind == "L2" and detected:
+            kind = "L2_detected"
         out["fail"] += n
         out[kind] += n
         out["detected"] += n * detected
@@ -143,6 +147,24 @@ def label_table(cs, gs, models, used, title_col) -> list[str]:
     return lines
 
 
+def pooled_table(cs, gs, models, used) -> list[str]:
+    """Share of failed runs per label, pooled over the group's chains and seeds (H1)."""
+    lines = ["| chains | model | failed runs | " + " | ".join(used) + " |",
+             "|---|---|---|" + "---|" * len(used)]
+    for g, chains in gs.items():
+        for m in models:
+            tot = defaultdict(int)
+            for ch in chains:
+                for c in cs[m][ch]:
+                    for k in ("runs", "fail", *used):
+                        tot[k] += c[k]
+            fail = tot["fail"]
+            lines.append(f"| {g} ({len(chains)}) | {m} | {100 * fail / tot['runs']:.2f} | " +
+                         " | ".join(f"{100 * tot[k] / fail:.1f}" if fail else "-" for k in used)
+                         + " |")
+    return lines
+
+
 def break_points(cs, models, runs) -> dict:
     """{model: {(previous skill, skill, label): {"chains": set, "max": highest % of runs of one
     chain}}} for every handoff that broke at least BREAK_MIN of the runs of some chain (summed
@@ -181,7 +203,10 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
              f"first failure along the chain. A group's value is the mean over its chains. Cells "
              f"are the mean ± standard deviation over the seeds, in %.", "",
              "The labels: L1 means I' refused a start that would have worked. L2 means the start "
-             "was fine but the run itself failed. L3_early and L3_late mean T' stopped too early "
+             "was fine but the run itself failed. L2_detected means I' refused a start inside I "
+             "that would have failed; the skill never ran, so it is counted apart from L2 as an "
+             "avoided risk, although the chain still stops there. L3_early and L3_late mean T' "
+             "stopped too early "
              "or too late. L4 means the previous skill ended well, but its end state is outside "
              "the next skill's I. Detected means I' refused to start, so the agent knew it could "
              "not go on.", ""]
@@ -195,7 +220,11 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
                   "wears out. If that happens during a mining skill, it is L2: the skill started "
                   "inside its I and did not finish. If it happens between two skills, it is L4: "
                   "the next skill cannot start. So here L2 and the worn-out L4 have the same "
-                  "cause and differ only in when it hits.", ""]
+                  "cause and differ only in when it hits.", "",
+                  "When I' refuses a start inside I, the labels try the skill once on a copy of "
+                  "the world, with the same random numbers the real run would have used. So "
+                  "whether such a refusal counts as L1 (it would have worked) or L2_detected (it "
+                  "would have failed) depends on one random draw here.", ""]
     else:
         lines += ["World A: each world has its own layout, with no collect failures and no "
                   "wear knob. Nothing in the world can make a run fail, so L2 cannot occur here "
@@ -221,6 +250,15 @@ def summary(real, models, tag, knobs_on=False, validation=None) -> str:
               "% of the failed runs; chains and seeds with no failed run are left out.", "",
               "The large sd at small n is not noise. The seeds split into trees that learned a "
               "rule wrong and trees that did not (see \"in how many seeds\" below).", ""]
+
+    lines += ["## H1: share of failed runs per label, pooled", "",
+              "The table above averages shares over chains and seeds, so a chain and seed with "
+              "one failed run weighs as much as one with many. H1 asks what share of the "
+              "failures are L4, so this table pools every failed run of the group's chains and "
+              "seeds and counts each once. \"failed runs\" is a % of all runs; the label "
+              "columns are % of the failed runs.", ""]
+    lines += pooled_table(cs, {**fams, "main": list(MAIN_CHAINS)}, models, used)
+    lines.append("")
 
     bps = break_points(cs, models, runs)
     lines += ["## H1: distinct break points", "",
@@ -385,7 +423,8 @@ def plot_l4(real, models, tag, path):
 
 
 # Categorical slots 1-6 of the default palette (dataviz skill), fixed per label
-COLORS = dict(zip(KINDS, ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")))
+COLORS = dict(zip(KINDS, ("#257de0", "#f47230", "#6a4ce2", "#00b894", "#f2a600", "#ee7fac",
+                          "#008a17")))
 
 
 SMALL = 1.5     # bar segments under 1.5 percentage points are written out next to the bar

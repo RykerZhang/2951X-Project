@@ -32,14 +32,15 @@ from diagnostics.label import label
 from learning.models import TrueModel
 from skills.library import CHAINS, MAIN_CHAINS
 
-KINDS = ("ok", "L1", "L2", "L3_early", "L3_late", "L4", "other")
-COLORS = {"ok": "#d9d9d9", "L1": "#257de0", "L2": "#f47230", "L3_early": "#00b894",
-          "L3_late": "#f2a600", "L4": "#ee7fac", "other": "#008a17"}
+KINDS = ("ok", "L1", "L2", "L2_detected", "L3_early", "L3_late", "L4", "other")
+COLORS = {"ok": "#d9d9d9", "L1": "#257de0", "L2": "#f47230", "L2_detected": "#6a4ce2",
+          "L3_early": "#00b894", "L3_late": "#f2a600", "L4": "#ee7fac", "other": "#008a17"}
 
 
 def kind(key: str) -> str:
-    """"L4_detected" -> "L4", "L2_detected" -> "L2"."""
-    return key.removesuffix("_detected")
+    """"L4_detected" -> "L4". L2_detected stays apart: I' refused a start that would have
+    failed, so the skill never ran (an avoided risk, not a failure during execution)."""
+    return key if key == "L2_detected" else key.removesuffix("_detected")
 
 
 def shares(jobs, world, set_name, model) -> dict:
@@ -121,7 +122,8 @@ def summary(fixes, models, rows, heavy, where) -> str:
              f"seeds x {a['runs']} runs of every chain. We compare the {len(MAIN_CHAINS)} main "
              f"chains with the {len(chain_sets()['declared'])} declared chains in the same "
              f"worlds and with the same models. Cells are % of runs per label, mean ± sd over "
-             f"the seeds. L4 and L2 include their _detected runs.", ""]
+             f"the seeds. L4 includes its _detected runs. L2_detected is kept apart from L2: I' "
+             f"refused a start that would have failed, so the skill never ran.", ""]
     for world in ("A", "B"):
         lines += [f"### World {world}", "",
                   "| chains | model | " + " | ".join(KINDS) + " |",

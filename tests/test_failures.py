@@ -26,6 +26,12 @@ def test_counts_add_up_to_the_failed_runs():
     assert c["L4_detected"] == 14 and c["L4_undetected"] == 41 and c["L4_worn_out"] == 0
 
 
+def test_counts_keep_l2_detected_apart():
+    c = counts({"runs": 10, "labels": {"ok": 5, "L2@3": 2, "L2_detected@4": 3}})
+    assert c["L2"] == 2 and c["L2_detected"] == 3 and c["fail"] == 5 and c["detected"] == 3
+    assert c[(4, "L2_detected")] == 3 and c[(3, "L2")] == 2
+
+
 def test_worn_out_l4_needs_only_a_new_pickaxe():
     """mine_coal cannot start with 1 durability left for 2 coal: an L4 from a worn-out pickaxe.
     Without a pickaxe at all it is not."""

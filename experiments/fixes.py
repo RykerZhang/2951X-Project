@@ -38,7 +38,9 @@ label_runtime), never by the true label: the agent cannot see the true label.
                            accepts the skill, run it. No learning: a planner could learn the
                            skill effects from this, which is future work in the proposal.
 
-Setup (fixed before running): every chain of a chain set runs with no fix (baseline, as in
+The fixes were developed on these same seeds and worlds, so their numbers may be optimistic:
+backtrack's learning rule was changed after the first runs (see above), and no confirmation on
+new seeds was run. Setup: every chain of a chain set runs with no fix (baseline, as in
 Experiment 2 but with until="runtime") and with each fix alone and all fixes together, in the
 same worlds (seed * 100_000 + run) and from the same freshly trained model of the seed. The
 fixed runs keep their own copy of the model, which learns over the runs of the seed (run by
@@ -324,8 +326,13 @@ def summary(data, a) -> str:
              f"(L3_early): go back to an earlier collecting skill, collect up to MAX_EXTRA = "
              f"{MAX_EXTRA} more items, and replay the chain from there. bridge answers a refused "
              f"start (L4 from a wrong plan; with probe on, only once probe has failed): try the "
-             f"walking skills in a fixed order until I' accepts the skill. The fixes, their triggers and both constants were fixed "
-             f"before running (see the docstring of experiments/fixes.py).", "",
+             f"walking skills in a fixed order until I' accepts the skill.", "",
+             "The fixes were developed on these same seeds and worlds. backtrack's learning "
+             "rule was changed after the first runs, when wrong examples were found (see the "
+             "docstring of experiments/fixes.py), and no confirmation on new seeds was run, so "
+             "the success numbers below may be optimistic. The fixes also use knowledge of the "
+             "skills: renew knows the true collect failure probability, backtrack knows which "
+             "skills collect, and bridge tries a fixed list of walking skills.", "",
              f"We used {a.seeds} seeds x {a.runs} runs of every chain, for each world, chain "
              f"set, model and configuration, on the {a.map} map. World A has generated layouts and no randomness knobs; world B "
              f"adds collect failures with probability 0.2. Every configuration runs in "

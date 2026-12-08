@@ -11,7 +11,7 @@ def test_shares_pool_detected_labels():
     jobs = [job("A", "declared", {"ok": 1, "L4_detected": 2, "L4": 1}),
             job("A", "declared", {"ok": 4}), job("B", "declared", {"L2": 4})]
     sh = shares(jobs, "A", "declared", "true")
-    assert kind("L2_detected") == "L2"
+    assert kind("L2_detected") == "L2_detected" and kind("L4_detected") == "L4"
     assert sh["L4"] == [75.0, 0.0] and sh["ok"] == [25.0, 100.0] and set(sh) == set(KINDS)
 
 

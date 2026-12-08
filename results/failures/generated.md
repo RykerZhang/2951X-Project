@@ -2,7 +2,7 @@
 
 This report counts how the chains of Experiment 2 broke; no new runs were made. We used 30 seeds and 200 runs of every chain per seed and model. The 18 main chains fall into 9 groups: one per goal for the planner's chains, and one group, v1, for the hand-written chains. Each failed run gets one label: the first failure along the chain. A group's value is the mean over its chains. Cells are the mean ± standard deviation over the seeds, in %.
 
-The labels: L1 means I' refused a start that would have worked. L2 means the start was fine but the run itself failed. L3_early and L3_late mean T' stopped too early or too late. L4 means the previous skill ended well, but its end state is outside the next skill's I. Detected means I' refused to start, so the agent knew it could not go on.
+The labels: L1 means I' refused a start that would have worked. L2 means the start was fine but the run itself failed. L2_detected means I' refused a start inside I that would have failed; the skill never ran, so it is counted apart from L2 as an avoided risk, although the chain still stops there. L3_early and L3_late mean T' stopped too early or too late. L4 means the previous skill ended well, but its end state is outside the next skill's I. Detected means I' refused to start, so the agent knew it could not go on.
 
 World A: each world has its own layout, with no collect failures and no wear knob. Nothing in the world can make a run fail, so L2 cannot occur here (an L2 would mean a bug). That is why the plot has no L2 bars.
 
@@ -50,6 +50,25 @@ Each chain family counts the same, however many chains it has. Only the first fa
 "failed runs" is a % of all runs. The label columns and "detected" are % of the failed runs; chains and seeds with no failed run are left out.
 
 The large sd at small n is not noise. The seeds split into trees that learned a rule wrong and trees that did not (see "in how many seeds" below).
+
+## H1: share of failed runs per label, pooled
+
+The table above averages shares over chains and seeds, so a chain and seed with one failed run weighs as much as one with many. H1 asks what share of the failures are L4, so this table pools every failed run of the group's chains and seeds and counts each once. "failed runs" is a % of all runs; the label columns are % of the failed runs.
+
+| chains | model | failed runs | L1 | L3_early | L4 |
+|---|---|---|---|---|---|
+| moves (14) | true | 0.17 | 0.0 | 0.0 | 100.0 |
+| moves (14) | n=5 | 19.11 | 81.9 | 17.4 | 0.7 |
+| moves (14) | n=20 | 0.17 | 0.0 | 0.0 | 100.0 |
+| moves (14) | n=200 | 0.17 | 0.0 | 0.0 | 100.0 |
+| v1 (4) | true | 0.00 | - | - | - |
+| v1 (4) | n=5 | 20.12 | 100.0 | 0.0 | 0.0 |
+| v1 (4) | n=20 | 0.00 | - | - | - |
+| v1 (4) | n=200 | 0.00 | - | - | - |
+| main (18) | true | 0.13 | 0.0 | 0.0 | 100.0 |
+| main (18) | n=5 | 19.34 | 86.1 | 13.4 | 0.5 |
+| main (18) | n=20 | 0.13 | 0.0 | 0.0 | 100.0 |
+| main (18) | n=200 | 0.13 | 0.0 | 0.0 | 100.0 |
 
 ## H1: distinct break points
 

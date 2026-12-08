@@ -1,10 +1,11 @@
 """Execution loop, logging, and batch experiments (owned by the experiments & analysis lane).
 
-World conditions (fixed before looking at results, do not tune):
+World conditions (fixed before the final v2 runs; collect_fail 0.2 was picked in a pilot;
+do not tune):
     validation:       --layout fixed     --collect-fail 0   --durability 10   (the defaults)
     main results:     --layout generated --collect-fail 0   --durability 10   (v2: the world
                       itself never makes a run fail; randomness is an Experiment 4 knob)
-    with randomness:  --layout generated --collect-fail 0.2 --durability 8
+    with randomness:  --layout generated --collect-fail 0.2 --durability 10  (world B)
 Main experiments use --map 20x20 (the default); the extra experiment uses --map 40x40.
 
 Usage:

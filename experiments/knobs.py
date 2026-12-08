@@ -10,7 +10,8 @@ each factor changes the matrix and the chain success rate." (proposal)
 Every setting differs from the base in one factor. The base is world B of the main results:
 generated layouts (every world has its own; positions are random), collect failures at
 --base-fail (picked in the pilot), pickaxe durability 10, TreeModel defaults. The factors and
-their levels, fixed before running and never tuned to a result:
+their levels were fixed before the sweep; the no_wear control was added after the first sweep
+(see below). None was tuned to make a break type more or less common:
 
     training data    n = 5, 20, 50, 200 (the learned models of every setting; read off the base)
     optimism of I'   start iff the I' estimate >= p_start, p_start = 0.2 (optimistic), 0.5,
@@ -53,7 +54,7 @@ from skills.library import CHAINS, MAIN_CHAINS
 
 NS = [5, 20, 50, 200]
 NO_WEAR = 1000            # pickaxe durability of the "no_wear" control: no chain gets near it
-LABELS = ("L1", "L2", "L3_early", "L3_late", "L4_detected", "L4_undetected", "L4_worn_out",
+LABELS = ("L1", "L2", "L2_detected", "L3_early", "L3_late", "L4_detected", "L4_undetected", "L4_worn_out",
           "other")
 
 
@@ -157,7 +158,9 @@ def summary(results, sets, a) -> str:
              f"P(B ok | A ok) over the pairs that sit next to each other in the main chains, "
              f"once for the chain version and once for the full matrix.", "",
              "The labels: L1 means I' refused a start that would have worked. L2 means the "
-             "start was fine but the run itself failed. L3_early and L3_late mean T' stopped too "
+             "start was fine but the run itself failed. L2_detected means I' refused a start that "
+             "would have failed; the skill never ran, so it is counted apart from L2. L3_early "
+             "and L3_late mean T' stopped too "
              "early or too late. L4 means the previous skill ended well, but its end state is "
              "outside the next skill's true I. It is split into detected (I' refused to start) "
              "and undetected (I' let it start, which is the proposal's optimistic L1). L4_worn_out "
