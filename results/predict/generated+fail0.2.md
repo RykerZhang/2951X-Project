@@ -6,7 +6,7 @@ In the step tables, real is the share of runs in which every skill up to this on
 
 The summaries cover the 18 main chains. v1/iron_pickaxe fails the validation condition, so it appears only in the per-chain tables.
 
-The full matrix is the one from the proposal: A starts from random states inside its I. The chain version starts A in exactly the states that a chain of the same family reaches. Where nothing is random, it reproduces the real chain almost by construction, so we use it as a control. The gap between the two versions shows how much of the full matrix's error comes from the start states. What the chain version still misses comes from dependencies longer than one handoff, or, for learned models, from using the true termination to reach the start states.
+The full matrix is the one from the proposal: A starts from random states inside its I. The chain version starts A in states close to those a chain of the same family reaches: pooled over the family's chains, the earlier part run with the true termination, only starts inside A's true I, in a different set of worlds. It is designed to come close to the real chain, so we use it as a control, but how close it comes is measured. The gap between the two versions shows how much of the full matrix's error comes from the start states. What the chain version still misses comes from dependencies longer than one handoff, or, for learned models, from using the true termination to reach the start states.
 
 The full matrix mostly predicts too low. A random start inside I_A often lacks something B also needs, such as a tool, an item or a nearby workbench, which a chain would have made or reached earlier. In the matrix B then cannot start (L4@B), while in the chain it would.
 

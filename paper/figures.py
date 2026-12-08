@@ -17,6 +17,11 @@ figure).
           results/knobs/knobs.png, the top row
     fig5  the L2 model against the measured runs                        (column width)
           results/l2/l2.png
+    table3  candidate diagnosis and repair strategies: per break type, symptom, how to tell
+          it apart, general fix, what it acts on and what it requires      (text width)
+    table4  the handbook in our testbed: whether the symptom identifies the break, the fix
+          we built, its effect; numbers from results/runtime/*.md and
+          results/fixes/fixes.md (typed in TABLE4)                          (text width)
 """
 import argparse
 import json
@@ -330,6 +335,148 @@ def fig5(out, predict_dir, knobs_path):
     save(fig, out, "fig5")
 
 
+# ---------------------------------------------------------------- tables 3 and 4: the handbook
+
+# Table 3: candidate diagnosis and repair strategies, one row per break type (no numbers)
+TABLE3 = (   # (label or None, break, symptom, telling it apart, general fix, acts on, requires)
+    ("L1", "L1: I\u2032 too pessimistic", "I\u2032 refuses a start",
+     "The same refusal can be an avoided failure (L2_detected) or a handoff break (L4). A "
+     "trial start gives evidence, not proof: a failed try may be a missing precondition or a "
+     "random failure, so check preconditions or repeat the try",
+     "Explore refused starts: start anyway once, or lower the threshold, and add the "
+     "outcome to I\u2032\u2019s data (ours: probe)",
+     "I\u2032", "A tolerable cost of a failed try; T\u2032 to label the outcome"),
+    ("L4", "I\u2032 too optimistic (the proposal\u2019s other L1; our L4_undetected)",
+     "The skill starts, then fails or stalls soon",
+     "Looks like L2; differs in that the start state lacks something the skill needs",
+     "Tighten I\u2032: add failed starts as negative examples, or add the missing "
+     "variable to f(s) (not tested separately; rare in our runs)",
+     "I\u2032", "Features that show the missing condition"),
+    ("L2", "L2: fails during execution",
+     "The skill runs but never finishes, often with a resource used up",
+     "The start was inside I, so the cause is randomness or a hidden or consumable variable",
+     "Estimate the risk before starting; if it is high, replenish the resource or take "
+     "another way, else retry (ours: renew)",
+     "policy / plan", "A model of the failure mechanism (e.g. failure rate, resource use)"),
+    ("L3_early", "L3_early: T\u2032 stops too early",
+     "A later skill stalls, or every T\u2032 fired but the goal is missing",
+     "The skill that stalls is not to blame; look back for an earlier skill whose subgoal "
+     "did not truly hold",
+     "Backtrack: redo the suspected earlier skill a little more and replay; update T\u2032 "
+     "only on clean evidence (ours: backtrack)",
+     "T\u2032 (\u03b2)", "Which earlier skills could be to blame; a check that the replay "
+     "changed nothing else"),
+    ("L3_late", "L3_late: T\u2032 stops too late",
+     "The subgoal holds but the skill keeps going",
+     "A direct check of the subgoal",
+     "Strengthen subgoal detection: add the state as a positive T\u2032 example "
+     "(did not occur in our runs)",
+     "T\u2032 (\u03b2)", "A reliable subgoal test"),
+    ("L4", "L4: handoff break",
+     "The next skill is refused, or starts and fails",
+     "Same symptom as L1; differs in that the previous end state misses a precondition of "
+     "the next skill",
+     "Insert a bridging skill that restores the precondition (ours: bridge); better, "
+     "correct the planner\u2019s model of skill effects (future work)",
+     "plan", "The missing precondition; bridging skills; for the planner fix, the skills\u2019 "
+     "side effects"),
+)
+TABLE3_COLS = (("Break", 1.0, 16), ("Runtime symptom", 1.0, 17),
+               ("How to tell it apart", 1.45, 26), ("General fix (our instance)", 1.6, 29),
+               ("Acts on", 0.6, 9), ("Requires", 1.35, 24))
+TABLE3_NOTE = ("Candidate strategies, reasoned in general but tested only in our testbed "
+               "(Table 4). Across types: one symptom can have several causes, so a cheap test should come "
+               "before the fix; learning from a fix can blame the wrong cause, so models are "
+               "updated only on clean evidence; and the more specific a fix, the more it relies "
+               "on knowing the failure mechanism.")
+
+TABLE4 = (   # (label or None, break, symptom, identifiable, fix, repaired, success before -> after)
+    ("L1", "L1", "refused",
+     "World A: yes (99.8% of refused runs are L1). World B: mixed with L2_detected and L4 "
+     "(n=200: 26% / 24% / 50%)",
+     "probe", "A, n=5: 39%\nB, n=5: 58%\nB, n\u226520: 100%",
+     "A, n=5: 79.0 \u2192 85.0\nB, n=5: 69.6 \u2192 83.1"),
+    ("L2", "L2", "stalled_pickaxe_broken", "Mostly (81\u2013100% of these runs are L2)",
+     "renew", "B, true: 100%", "B, true: 91.8 \u2192 100"),
+    ("L4", "L4, worn pickaxe", "refused_pickaxe_broken", "Yes (100%)",
+     "renew", "B, true: 100%", "fixed together with L2"),
+    ("L3_early", "L3_early", "stalled\n(in a later skill)",
+     "Partly: a stop was too early, but the skill to blame is an earlier one (same skill "
+     "only 3%), so the agent must look back",
+     "backtrack", "A, n=5: 90%", "A, n=5: 79.0 \u2192 84.0"),
+    ("L3_late", "L3_late", "\u2014", "Never occurred", "\u2014", "\u2014", "\u2014"),
+    ("L4", "L4, wrong plan", "refused", "No: mixed with L1", "bridge",
+     "declared, A, true: 31%", "declared, A, true:\n11.1 \u2192 38.6"),
+    (None, "All four", "", "", "all",  "",
+     "A, n=5: 90.6\nB: true 100, n=20 99.6,\nn=200 99.4, n=5 86.8"),
+)
+
+TABLE4_COLS = (("Break", 0.95, 14), ("Runtime symptom", 1.4, 24),
+               ("Identifiable from the symptom?", 1.65, 32), ("Fix", 0.55, 9),
+               ("Share of that break repaired", 1.1, 20),
+               ("Chain success (%), no fix \u2192 fix", 1.35, 24))
+TABLE4_NOTE = ("Main chains unless \"declared\". A = world A, B = world B; true = true rules, "
+               "n = training runs. Symptom shares: 30 seeds \u00d7 200 runs; fixes: 10 seeds "
+               "\u00d7 50 runs. The fixes use known skill structure (renew knows the collect "
+               "failure probability, backtrack which skills collect, bridge a fixed list of "
+               "walks) and were developed on the same seeds. Harm: in B at n=5, renew breaks "
+               "4.5% of the runs that worked without it (1.6% with all four).")
+
+
+def table(out, name, cols, data, note, mono_col=None):
+    """A booktabs-style table as a figure: wrapped text cells, a color chip per break type."""
+    import textwrap
+    line_h, pad = 0.118, 0.055                       # inches
+    rows = []
+    for row in data:
+        cells = []
+        for (_, _, wrap), text in zip(cols, row[1:]):
+            lines = []
+            for part in text.split("\n"):
+                lines += textwrap.wrap(part, wrap, break_long_words=False,
+                                       break_on_hyphens=False) or [""]
+            cells.append(lines)
+        rows.append((row[0], cells, max(len(c) for c in cells)))
+    head_h = 2 * line_h + 2 * pad
+    body_h = sum(n * line_h + 2 * pad for _, _, n in rows)
+    note_lines = textwrap.wrap(note, 185)
+    W = sum(w for _, w, _ in cols)
+    H = head_h + body_h + 0.08 + len(note_lines) * 0.105
+    fig = plt.figure(figsize=(W, H))
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.set_xlim(0, W)
+    ax.set_ylim(H, 0)
+    ax.axis("off")
+    xs = [0.0]
+    for _, w, _ in cols:
+        xs.append(xs[-1] + w)
+    ax.plot([0, W], [0.01, 0.01], color=INK, linewidth=0.9)
+    for x, (title, w, _) in zip(xs, cols):
+        ax.text(x + 0.04, pad, "\n".join(textwrap.wrap(title, int(w * 15))), ha="left",
+                va="top", fontsize=7, weight="bold", linespacing=1.15)
+    y = head_h
+    ax.plot([0, W], [y, y], color=INK, linewidth=0.6)
+    for label, cells, n in rows:
+        if label is None:                              # a summary row
+            ax.plot([0, W], [y, y], color=MUTED, linewidth=0.5)
+        for c, (x, lines) in enumerate(zip(xs, cells)):
+            tx = x + 0.04
+            if c == 0 and label:
+                ax.add_patch(Rectangle((x + 0.04, y + pad + 0.012), 0.07, 0.075,
+                                       facecolor=LABEL[label], edgecolor="none"))
+                tx = x + 0.15
+            mono = c == mono_col and lines and lines[0] not in ("\u2014", "")
+            ax.text(tx, y + pad, "\n".join(lines), ha="left", va="top",
+                    fontsize=6.3 if mono else 6.8, linespacing=1.25,
+                    family="monospace" if mono else None,
+                    weight="bold" if label is None and c == 0 else "normal")
+        y += n * line_h + 2 * pad
+    ax.plot([0, W], [y, y], color=INK, linewidth=0.9)
+    ax.text(0.02, y + 0.07, "\n".join(note_lines), ha="left", va="top", fontsize=5.8,
+            color=MUTED, linespacing=1.3)
+    save(fig, out, name)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", default="paper/figures")
@@ -341,7 +488,10 @@ def main():
             "fig2": lambda: fig2(out, "results/fixes/fixes.json"),
             "fig3": lambda: fig3(out, "results/predict/generated+fail0.2.json"),
             "fig4": lambda: fig4(out, "results/knobs/knobs.json"),
-            "fig5": lambda: fig5(out, "results/predict", "results/knobs/knobs.json")}
+            "fig5": lambda: fig5(out, "results/predict", "results/knobs/knobs.json"),
+            "table3": lambda: table(out, "table3", TABLE3_COLS, TABLE3, TABLE3_NOTE),
+            "table4": lambda: table(out, "table4", TABLE4_COLS, TABLE4, TABLE4_NOTE,
+                                    mono_col=1)}
     for name, job in jobs.items():
         if not a.only or name in a.only:
             job()

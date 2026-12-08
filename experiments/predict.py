@@ -175,9 +175,11 @@ def summary(a_args, cv, models, tag) -> str:
              f"{', '.join(NOT_VALIDATED)} fails the validation condition, so it appears only in "
              f"the per-chain tables.", "",
              "The full matrix is the one from the proposal: A starts from random states inside "
-             "its I. The chain version starts A in exactly the states that a chain of the same "
-             "family reaches. Where nothing is random, it reproduces the real chain almost by "
-             "construction, so we use it as a control. The gap between the two versions shows "
+             "its I. The chain version starts A in states close to those a chain of the same "
+             "family reaches: pooled over the family's chains, the earlier part run with the true "
+             "termination, only starts inside A's true I, in a different set of worlds. It is "
+             "designed to come close to the real chain, so we use it as a control, but how close "
+             "it comes is measured. The gap between the two versions shows "
              "how much of the full matrix's error comes from the start states. What the chain "
              "version still misses comes from dependencies longer than one handoff, or, for "
              "learned models, from using the true termination to reach the start states.", "",
